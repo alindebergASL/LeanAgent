@@ -129,7 +129,7 @@ class Loop(DeskCase):
         model.answer = lambda results: shown.append(results[0][1]) or answer(results)
         [again] = self.desk.work("Check.", model).drafts
         self.assertIn("| DRAFT", shown[0])
-        self.assertIn("| DRAFT (not a fact)", shown[1])
+        self.assertIn("| DRAFT\n", shown[1])
         self.assertTrue(model.results[1].startswith("Not done."))
         self.assertEqual(dict(self.desk.drafts())[again].text, text)   # marked once, shown without
         self.assertEqual(self.desk.approve(again).read_text(), text)

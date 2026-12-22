@@ -18,7 +18,8 @@ DRAFT = {
         "additionalProperties": False}}
 
 # Starts every draft in the memory, so that a later job does not take one for a fact.
-MARK = "DRAFT (not a fact)\n"
+# One word, because the memory searches it along with the rest.
+MARK = "DRAFT\n"
 
 
 @dataclass(frozen=True)
