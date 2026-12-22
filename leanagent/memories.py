@@ -8,6 +8,8 @@ A memory has:
                     did not say. The calls of one reply run in a `with reply():` block, since
                     the model wrote them all before it saw any of the answers.
   tell(text)        for the owner: save something as the owner.
+  marked(mark)      for the owner: the numbers of what the assistant saved that starts with
+                    this mark, oldest first, but not what was since withdrawn.
   look(number)      for the owner: a Look at one entry.
   release(number, warn)
                     for the owner: a `with` block that gives the text, or raises LookupError
@@ -56,6 +58,16 @@ class AgentMemory:
 
     def tell(self, text):
         return self.memory.owner().add(text).number
+
+    def marked(self, mark):
+        owner, start, found = self.memory.owner(), " ".join(mark.split()) + " ", []
+        for card in owner.find(mark, count=1_000_000_000):
+            shown = card.text.removesuffix("…")     # at most half of the entry, on one line
+            if (card.author == WHO and card.state != "withdrawal"
+                    and (shown.startswith(start) or start.startswith(shown))
+                    and owner.open(card.number)[0].text.startswith(mark)):
+                found.append((card.dated, card.number))
+        return [number for _, number in sorted(found)]
 
     def look(self, number):
         owner = self.memory.owner()
@@ -148,6 +160,9 @@ class PlainLog:
 
     def tell(self, text):
         return self.save(text, "owner")
+
+    def marked(self, mark):
+        return [e["number"] for e in self._entries() if e["from"] == WHO and e["text"].startswith(mark)]
 
     def save(self, text, author=WHO):
         # A random number and a single write, so that jobs running side by side

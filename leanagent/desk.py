@@ -16,7 +16,8 @@ class Refused(Exception):
 
 
 class Drafts:
-    """The numbers of the drafts, one a line. This list alone decides what is a draft."""
+    """The numbers of the drafts, one a line. A draft is in the memory before it is in here, so
+    the desk first adds any that a job was stopped too early to add."""
 
     def __init__(self, path):
         self.path = path
@@ -31,6 +32,12 @@ class Drafts:
     def add(self, number):
         with open(self.path, "ab", buffering=0) as f:
             f.write(f"{number}\n".encode())
+
+    def catch_up(self, numbers):
+        have = set(self)
+        for number in numbers:
+            if number not in have:
+                self.add(number)
 
 
 class Desk:
@@ -56,6 +63,7 @@ class Desk:
 
     def work(self, job, model, today=None, **limits):
         """Have the model do one job. Without a rules file it does not start."""
+        self._catch_up()
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
         name = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}"
         with self._record(name) as record:
@@ -75,8 +83,12 @@ class Desk:
                 record("end", ended=f"failed: {type(error).__name__}: {error}")
                 raise
 
+    def _catch_up(self):
+        self._drafts.catch_up(self.memory.marked(MARK))
+
     def drafts(self):
         """Every draft, oldest first: (number, a Look at it)."""
+        self._catch_up()
         for number in self._drafts:
             try:
                 look = self.memory.look(number)
@@ -94,6 +106,7 @@ class Desk:
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
+        self._catch_up()
         if number not in self._drafts:
             raise Refused(f"There is no draft #{number}.")
         path = self._approved(number)

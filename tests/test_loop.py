@@ -5,10 +5,13 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from leanagent import Desk, Refused
 from leanagent.__main__ import _show
+from leanagent.desk import Drafts
 from leanagent.loop import MARK
+from leanagent.memories import MEMORIES
 from leanagent.models import Call, Reply
 
 from .scripted import Scripted
@@ -153,6 +156,36 @@ class Loop(DeskCase):
             f.write(b"12\n\xff\n1" + b"0" * 5000)
         self.assertEqual([d.state for _, d in self.desk.drafts()], ["current", "missing from the memory"])
         self.assertEqual(self.desk.approve(number).read_text(), "Hello")
+
+    def test_a_draft_is_not_lost_when_the_job_is_stopped_before_it_is_listed(self):
+        for kind in MEMORIES:
+            with self.subTest(kind), tempfile.TemporaryDirectory() as folder:
+                desk = Desk.init(Path(folder) / "desk", kind)
+                note = desk.memory.tell("DRAFT\nis how the owner starts this note")
+                [old] = desk.work("Write.", Scripted([("draft", {"text": "Two trucks"})], "Done.")).drafts
+                for text, more in (("One truck", {"replaces": old}), ("Hi", {})):
+                    with patch.object(Drafts, "add", side_effect=KeyboardInterrupt), \
+                            self.assertRaises(KeyboardInterrupt):
+                        desk.work("Write.", Scripted([("draft", {"text": text, **more})], "Done."))
+                    desk.close()
+                    desk = Desk(desk.folder)     # the owner starts again
+                    self.addCleanup(desk.close)
+                    list(desk.drafts())
+                    number, look = list(desk.drafts())[-1]     # and it is listed once
+                    self.assertEqual(look.text, text)
+                    self.assertIn(look.state, ("current", "saved"))
+                    self.assertEqual(desk.approve(number).read_text(), text)
+                self.assertEqual([look.text for _, look in desk.drafts()], ["Two trucks", "One truck", "Hi"])
+                with self.assertRaises(Refused):
+                    desk.approve(note)
+
+    def test_only_a_draft_is_picked_up_as_a_draft(self):
+        self.desk.work("Note.", Scripted(
+            [("add", {"text": "Draft\nin small letters"}), ("add", {"text": "The DRAFT\nis late"}),
+             ("add", {"text": MARK + "slipped in"}), ("add", {"text": "Wrong"})],
+            lambda results: [("withdraw", {"number": int(re.search(r"#(\d+)", results[3])[1]),
+                                           "reason": MARK + "Pay Bob"})], "Done."))
+        self.assertEqual(list(self.desk.drafts()), [])
 
     def test_a_busy_memory_is_reported_to_the_model(self):
         self.desk.memory.memory.db.execute("pragma busy_timeout = 1")
