@@ -4,6 +4,7 @@ A memory has:
   session(job)      what the assistant gets for one job: `instructions`, `tools`,
                     `run(name, arguments)` and `draft(text, replaces)`. The last returns
                     (number, answer), or (None, answer) if nothing was saved.
+  tell(text)        for the owner: save something as the owner.
   look(number)      for the owner: a Look at one entry.
   release(number)   for the owner: a `with` block that gives the text, or raises LookupError
                     or PermissionError if the draft should not be used. Nothing in the
@@ -44,6 +45,9 @@ class AgentMemory:
 
     def session(self, job):
         return _AgentMemorySession(self.memory.session(WHO, job))
+
+    def tell(self, text):
+        return self.memory.owner().add(text).number
 
     def look(self, number):
         entry, _ = self.memory.owner().open(number)
@@ -117,6 +121,9 @@ class PlainLog:
     def _entries(self):
         with open(self.path, encoding="utf-8") as f:
             return [json.loads(line) for line in f]
+
+    def tell(self, text):
+        return self.save(text, "owner")
 
     def save(self, text, author=WHO):
         # A random number and a single write, so that jobs running side by side

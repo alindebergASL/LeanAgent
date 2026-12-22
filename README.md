@@ -76,6 +76,11 @@ The assistant sees only memory entries that have no labels, until you allow more
 - A draft based on limited entries is shown as `LIMITED TO` their labels. Approving it is still up to you.
 - A model that refuses or is cut off ends the job. Nothing is retried on a different model.
 
+## Try it with a real model
+
+[testset](testset/README.md) has 64 made-up jobs that check whether a model keeps the memory right and draws the
+right conclusions from it. They have not been run with one yet.
+
 ## Tests
 
 No model and no network. The provider tests run only where that provider's package is installed.
