@@ -42,7 +42,7 @@ def run(folder, model, memories, stories, repeats, limit, effort=None):
                     record = play(story, memory, model, desk, spend)
                 except Unfinished as why:
                     raise Unfinished(f"Stopped during {story.name}. {why}\n{used:,} tokens used. What "
-                                     "finished is kept. Run the same command to go on.") from why
+                                     "finished is kept. The same command goes on, and starts this story again.") from why
                 record = {"story": story.name, "memory": memory, "repeat": repeat, "model": named,
                           **record}
                 with open(folder / "results.jsonl", "a", encoding="utf-8") as f:

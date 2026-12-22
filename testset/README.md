@@ -42,7 +42,8 @@ python -m testset score results/first
   two close scores.
 - `--story marked-done` plays one story, which is a cheap way to start.
 - `--tokens` starts no new job once that many are used (2,000,000 unless you say otherwise). The last
-  job can go past it. A run that stops can be continued with the same command. Set a spending limit with the
+  job can go past it. The same command goes on
+  from the last finished story and starts an unfinished one again, so give it more than one story needs. Set a spending limit with the
   provider as well.
 
 A program scores the drafts, from lines each job asks for. Fifteen questions are about wording, and need a
