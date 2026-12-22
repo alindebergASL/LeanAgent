@@ -9,8 +9,7 @@ description = "A small assistant with a memory, which writes drafts and cannot s
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    # Its home is moving to github.com/alindebergASL/Agentmemory. Change this line when it has.
-    "agent-memory @ git+https://github.com/alindebergASL/Agent@ec8fa9ee9c0b4bde466c0da00a54d8c8a6a48ee9#subdirectory=memory",
+    "agent-memory @ git+https://github.com/alindebergASL/Agentmemory@3c479cb7a3067b26e5fe62340dfef49a62f38f39",
 ]
 
 [project.optional-dependencies]
