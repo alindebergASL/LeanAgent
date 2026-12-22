@@ -287,6 +287,37 @@ class Approval(DeskCase):
                 "Done.")).drafts
             self.assertFalse(any(map(self.approved, late)))
 
+    def test_a_draft_knows_the_notes_of_its_own_reply_in_either_order(self):
+        for first in ("add", "draft"):
+            for uses in ({}, {"uses": []}):
+                with self.subTest(first=first, **uses):
+                    calls = [("add", {"text": f"Fee is 4 {first} {uses}"}),
+                             ("draft", {"text": f"Quote at 4 {first} {uses}", **uses})]
+                    model = Scripted(calls if first == "add" else calls[::-1], "Done.")
+                    [quote] = self.desk.work("Write.", model).drafts
+                    saved, drafted = model.results if first == "add" else model.results[::-1]
+                    self.assertTrue(drafted.startswith(f"Draft #{quote} is saved"))   # each its own answer
+                    fee = int(re.match(r"Saved as #(\d+)", saved)[1])
+                    self.desk.memory.memory.owner().add(f"Fee is 5 {first} {uses}", replaces=[fee])
+                    warned = []
+                    if uses:
+                        self.desk.approve(quote, lambda was, now: warned.append((was, now)))
+                        self.assertEqual(len(warned), 1)
+                    else:
+                        with self.assertRaises(Refused):
+                            self.desk.approve(quote)
+
+    def test_only_notes_go_ahead_of_a_draft(self):
+        [old] = self.desk.work("Write.", Scripted([("draft", {"text": "Two trucks"})], "Done.")).drafts
+        self.desk.memory.memory.owner().allow("leanagent", ["quotes"])
+        secret = self.desk.memory.memory.owner().add("Cost: 250", labels=["quotes"]).number
+        model = Scripted([("open", {"number": old})],
+                         [("draft", {"text": "Three trucks", "replaces": old}), ("withdraw", {"number": old}),
+                          ("open", {"number": secret}), ("add", {"text": "Acme has three sites"})], "Done.")
+        [new] = self.desk.work("Redo.", model).drafts     # not refused because the old one was gone
+        self.assertEqual([r.split()[0] for r in model.results], ["Draft", "Withdrawn", f"#{secret}", "Saved"])
+        self.assertEqual(dict(self.desk.drafts())[new].labels, ())
+
     def test_a_second_look_names_the_draft_and_a_repeat_does_not(self):
         (choice,), four, five = self.quote_and_note(
             lambda four: [("open", {"number": four})], lambda four: [("draft", {"text": "Buy from Northfield"})])
