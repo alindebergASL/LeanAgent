@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from leanagent import Desk, Refused
@@ -144,6 +145,12 @@ class PlainLog(DeskCase):
         self.assertEqual([a.startswith("Not done.") for a in model.results], [False, False, True, True])
         self.desk.memory.save("Plan: 10 units in 3 shipments", "owner")
         self.assertEqual(self.desk.approve(number).read_text(), "Two trucks, please.")
+
+    def test_jobs_side_by_side_keep_their_own_entries(self):
+        with ThreadPoolExecutor(4) as pool:
+            texts = [f"entry {i} " + "x" * 20_000 for i in range(80)]
+            numbers = list(pool.map(self.desk.memory.save, texts))
+        self.assertEqual([self.desk.memory.look(n)[1] for n in numbers], texts)
 
 
 if __name__ == "__main__":

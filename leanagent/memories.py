@@ -12,6 +12,7 @@ A memory has:
 import json
 import os
 import re
+import secrets
 from contextlib import contextmanager
 
 import agent_memory
@@ -96,20 +97,23 @@ class PlainLog:
             return [json.loads(line) for line in f]
 
     def save(self, text, author=WHO):
-        number = len(self._entries()) + 1
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"number": number, "from": author, "text": text}) + "\n")
+        # A random number and a single write, so that jobs running side by side
+        # can neither share a number nor mix their lines.
+        number = 1_000_000 + secrets.randbelow(9_000_000)
+        line = json.dumps({"number": number, "from": author, "text": text}) + "\n"
+        with open(self.path, "ab", buffering=0) as f:
+            f.write(line.encode())
         return number
 
     def run(self, name, arguments):
         match name, arguments:
             case "find", {"words": str(words), **rest} if not rest:
                 wanted = set(re.findall(r"\w+", words.lower()))
-                scored = [(len(wanted & set(re.findall(r"\w+", e["text"].lower()))), e["number"], e)
-                          for e in self._entries()]
-                best = sorted((s for s in scored if s[0]), reverse=True)[:10]
-                return "\n".join(f"#{n} · from {e['from']}\n" + _barred(e["text"])
-                                 for _, n, e in best) or "Nothing found. Try other words."
+                scored = [(len(wanted & set(re.findall(r"\w+", e["text"].lower()))), place, e)
+                          for place, e in enumerate(self._entries())]
+                best = sorted((s for s in scored if s[0]), reverse=True)[:10]   # then newest
+                return "\n".join(f"#{e['number']} · from {e['from']}\n" + _barred(e["text"])
+                                 for _, _, e in best) or "Nothing found. Try other words."
             case "add", {"text": str(text), **rest} if text.strip() and not rest:
                 return f"Saved as #{self.save(text)}."
         return f"Not done. That is not how {name} is used."
