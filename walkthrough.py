@@ -40,8 +40,8 @@ def main():
 
 def show(desk, what):
     print(what)
-    for number, state, text in desk.drafts():
-        print(f"    #{number} · {state}: {text}")
+    for number, look in desk.drafts():
+        print(f"    #{number} · {look.state}: {look.text}")
 
 
 if __name__ == "__main__":

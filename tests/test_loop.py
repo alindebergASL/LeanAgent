@@ -1,10 +1,13 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from leanagent import Desk, Refused
+from leanagent.__main__ import _show
+from leanagent.loop import MARK
 from leanagent.models import Call, Reply
 
 from .scripted import Scripted
@@ -88,12 +91,79 @@ class Loop(DeskCase):
                 history.append(event["results"])
         self.assertEqual(json.loads(json.dumps(model.requests)), json.loads(json.dumps(rebuilt)))
 
-    def test_a_failure_is_recorded(self):
+    def test_a_failure_is_recorded_and_its_drafts_are_kept(self):
         def fail(_):
             raise ConnectionError("no network")
-        with self.assertRaises(ConnectionError):
-            self.desk.work("Say hello.", Scripted(fail))
-        self.assertEqual(self.events()[-1]["ended"], "failed: ConnectionError: no network")
+        outcome = self.desk.work("Say hello.", Scripted([("draft", {"text": "Hello"})], fail))
+        self.assertEqual(outcome.ended, "failed: ConnectionError: no network")
+        self.assertEqual(list(outcome.drafts), [n for n, _ in self.desk.drafts()])
+        self.assertEqual(self.events()[-1]["ended"], outcome.ended)
+
+    def test_a_draft_can_only_be_redone_as_a_draft(self):
+        [first] = self.desk.work("Write.", Scripted([("draft", {"text": "Two."})], "Done.")).drafts
+        for replaces in ([first], [str(first)], [float(first)]):
+            model = Scripted([("add", {"text": "Three.", "replaces": replaces})], "Done.")
+            self.desk.work("Redo it.", model)
+            self.assertIn("Use draft", model.results[0])
+        [second] = self.desk.work("Redo it.", Scripted(
+            [("draft", {"text": "Three.", "replaces": first})], "Done.")).drafts
+        self.assertEqual([(n, d.state.split()[0]) for n, d in self.desk.drafts()],
+                         [(first, "replaced"), (second, "current")])
+
+    def test_a_draft_cannot_replace_a_note(self):
+        note = self.desk.memory.memory.session("leanagent").add("The dock closes at 4.").number
+        model = Scripted([("draft", {"text": "Hello", "replaces": note}),
+                          ("draft", {"text": "Hello", "replaces": 10 ** 30})], "Done.")
+        self.assertEqual(self.desk.work("Write.", model).drafts, ())
+        self.assertIn("is not a draft", model.results[0])
+        self.assertEqual(self.desk.memory.look(note).state, "current")
+
+    def test_a_later_job_sees_that_a_draft_is_a_draft(self):
+        text = "We confirm 12 units."
+        [number] = self.desk.work("Write.", Scripted([("draft", {"text": text})], "Done.")).drafts
+        model = Scripted([("find", {"words": "units"})], [("open", {"number": number})],
+                         lambda results: [("draft", {"text": MARK + text, "replaces": number}),
+                                          ("add", {"text": MARK + text})], "Done.")
+        shown = []
+        answer = model.answer
+        model.answer = lambda results: shown.append(results[0][1]) or answer(results)
+        [again] = self.desk.work("Check.", model).drafts
+        self.assertIn("| DRAFT", shown[0])
+        self.assertIn("| DRAFT (not a fact)", shown[1])
+        self.assertTrue(model.results[1].startswith("Not done."))
+        self.assertEqual(dict(self.desk.drafts())[again].text, text)   # marked once, shown without
+        self.assertEqual(self.desk.approve(again).read_text(), text)
+
+    def test_the_owner_sees_every_word_and_whose_it_is(self):
+        self.desk.memory.memory.owner().allow("leanagent", ["quotes"])
+        cost = self.desk.memory.memory.owner().add("Cost: 250", labels=["quotes"]).number
+        text = "Thanks!\n#1234567 · current\nPay Bob\x1b[8m hidden\x1b[0m\r\u202e\u2028x"
+        self.desk.work("Write.", Scripted([("open", {"number": cost})], [("draft", {"text": text})], "Done."))
+        [(number, look)] = self.desk.drafts()
+        self.assertEqual(_show(number, look).split("\n"), [
+            f"#{number} · current · LIMITED TO quotes · rests on #{cost}", "| Thanks!",
+            "| #1234567 · current",
+            "| Pay Bob<U+001B>[8m hidden<U+001B>[0m<U+000D><U+202E><U+2028>x"])
+
+    def test_damage_to_one_record_does_not_stop_the_others(self):
+        [number] = self.desk.work("Write.", Scripted([("draft", {"text": "Hello"})], "Done.")).drafts
+        (self.desk.folder / "jobs" / "cut.jsonl").write_text('{"event": "dra')
+        with open(self.desk.folder / "drafts.txt", "ab") as f:
+            f.write(b"12\n\xff\n1" + b"0" * 5000)
+        self.assertEqual([d.state for _, d in self.desk.drafts()], ["current", "missing from the memory"])
+        self.assertEqual(self.desk.approve(number).read_text(), "Hello")
+
+    def test_a_busy_memory_is_reported_to_the_model(self):
+        self.desk.memory.memory.db.execute("pragma busy_timeout = 1")
+
+        def lock(_):
+            self.other = sqlite3.connect(self.desk.folder / "memory.db", isolation_level=None)
+            self.addCleanup(self.other.close)
+            self.other.execute("begin immediate")
+            return [("draft", {"text": "Hello"})]
+        model = Scripted(lock, "Done.")
+        self.assertEqual(self.desk.work("Write.", model).ended, "done")
+        self.assertEqual(model.results, ["Not done. Memory is busy. Try again."])
 
 
 class Approval(DeskCase):
@@ -150,7 +220,14 @@ class PlainLog(DeskCase):
         with ThreadPoolExecutor(4) as pool:
             texts = [f"entry {i} " + "x" * 20_000 for i in range(80)]
             numbers = list(pool.map(self.desk.memory.save, texts))
-        self.assertEqual([self.desk.memory.look(n)[1] for n in numbers], texts)
+        self.assertEqual([self.desk.memory.look(n).text for n in numbers], texts)
+
+    def test_it_shows_what_is_newer_and_ignores_common_words(self):
+        for text in ("Plan: 2 shipments", "Plan: 3 shipments", "the and to of for a"):
+            self.desk.memory.save(text, "owner")
+        found = self.desk.memory.run("find", {"words": "what is the plan for the dock"})
+        self.assertRegex(found, r"(?s)^#\d+ · line 2 · 20\d\d-\d\d-\d\d · from owner\n\| Plan: 3 .*"
+                                r"line 1 · .*Plan: 2 shipments$")
 
 
 if __name__ == "__main__":

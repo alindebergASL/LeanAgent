@@ -1,6 +1,8 @@
 """The owner's command line."""
 import argparse
+import sqlite3
 import sys
+import unicodedata
 
 from .desk import Desk, Refused
 from .memories import MEMORIES
@@ -25,6 +27,23 @@ def _parser():
     return parser
 
 
+def _visible(text):
+    """Text a model wrote, with anything a terminal would act on or hide spelled out."""
+    return "".join(c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   else f"<U+{ord(c):04X}>" for c in text)
+
+
+def _show(number, look):
+    """A heading, then the draft with a bar before every line, so that a draft cannot
+    contain what looks like another one."""
+    head = [f"#{number}", look.state]
+    if look.labels:
+        head.append(f"LIMITED TO {', '.join(look.labels)}")
+    if look.rests_on:
+        head.append(f"rests on {', '.join(f'#{n}' for n in look.rests_on)}")
+    return "\n".join([" · ".join(head), *("| " + line for line in _visible(look.text).split("\n"))])
+
+
 def _run(args):
     if args.command == "init":
         Desk.init(args.desk, args.memory).close()
@@ -34,18 +53,18 @@ def _run(args):
     match args.command:
         case "work":
             try:
-                done = desk.work(args.job, choose(args.model, args.effort),
-                                 steps=args.steps, tokens=args.tokens)
-            except Exception as error:   # providers raise many kinds, and the record has it
-                sys.exit(f"The job failed. {error}")
-            print(done.text)
-            if done.ended != "done":
-                print(f"\nThe job did not finish. It {done.ended}.")
+                model = choose(args.model, args.effort)
+            except Exception as error:   # each provider raises its own kinds, such as no key
+                sys.exit(f"The model could not be used. {error}")
+            done = desk.work(args.job, model, steps=args.steps, tokens=args.tokens)
+            print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")
+            if done.ended != "done":
+                sys.exit(f"The job did not finish. It {_visible(done.ended)}.")
         case "drafts":
-            for number, state, text in desk.drafts():
-                print(f"#{number} · {state}\n{text}\n")
+            for number, look in desk.drafts():
+                print(_show(number, look) + "\n")
         case "approve":
             print(f"Approved: {desk.approve(args.number)}. Nothing was sent.")
 
@@ -54,7 +73,7 @@ def main():
     args = _parser().parse_args()
     try:
         _run(args)
-    except (Refused, ValueError, OSError, ImportError) as error:
+    except (Refused, ValueError, OSError, ImportError, sqlite3.Error) as error:
         sys.exit(str(error))
 
 

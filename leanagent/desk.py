@@ -1,23 +1,43 @@
 """The owner's side: one folder with the rules, the memory, a record of each job, and the
 drafts the owner approved. The assistant has no tool that reaches any of it directly."""
 import json
-import os
+import re
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from .loop import work
-from .memories import MEMORIES, existing
+from .loop import MARK, work
+from .memories import MEMORIES, Look, existing
 
 
 class Refused(Exception):
     """The draft was not approved, and why."""
 
 
+class Drafts:
+    """The numbers of the drafts, one a line. This list alone decides what is a draft."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __iter__(self):
+        lines = self.path.read_text(encoding="utf-8", errors="replace").split("\n")
+        return iter(dict.fromkeys(int(n) for n in lines if re.fullmatch("[0-9]{1,18}", n)))
+
+    def __contains__(self, number):
+        return number in list(self)
+
+    def add(self, number):
+        with open(self.path, "ab", buffering=0) as f:
+            f.write(f"{number}\n".encode())
+
+
 class Desk:
     def __init__(self, folder):
         self.folder = Path(folder)
         self.memory = (kind := existing(folder))(self.folder / kind.file)
+        self._drafts = Drafts(self.folder / "drafts.txt")
 
     @classmethod
     def init(cls, folder, memory="agent"):
@@ -26,6 +46,7 @@ class Desk:
         for name in ("jobs", "approved"):
             (folder / name).mkdir()
         (folder / "rules.txt").touch()
+        (folder / "drafts.txt").touch()
         kind = MEMORIES[memory]
         kind(folder / kind.file, create=True).close()
         return cls(folder)
@@ -38,7 +59,7 @@ class Desk:
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
         name = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}"
         with self._record(name) as record:
-            return work(job, model, self.memory.session(name), rules,
+            return work(job, model, self.memory.session(name), self._drafts, rules,
                         today or date.today().isoformat(), record, **limits)
 
     @contextmanager
@@ -55,19 +76,14 @@ class Desk:
                 raise
 
     def drafts(self):
-        """Every draft, oldest first: (number, state, text)."""
-        found = {}
-        for path in sorted((self.folder / "jobs").glob("*.jsonl")):
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    event = json.loads(line)
-                    if event["event"] == "draft":
-                        found[event["number"]] = None
-        for number in found:
-            state, text = self.memory.look(number)
-            if self._approved(number).exists():
-                state = f"approved; now {state}"
-            yield number, state, text
+        """Every draft, oldest first: (number, a Look at it)."""
+        for number in self._drafts:
+            try:
+                look = self.memory.look(number)
+            except LookupError:
+                look = Look("missing from the memory", "")
+            state = f"approved; now {look.state}" if self._approved(number).exists() else look.state
+            yield number, replace(look, state=state, text=look.text.removeprefix(MARK))
 
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"
@@ -77,7 +93,7 @@ class Desk:
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
-        if number not in [n for n, _, _ in self.drafts()]:
+        if number not in self._drafts:
             raise Refused(f"There is no draft #{number}.")
         path = self._approved(number)
         if path.exists():
@@ -85,7 +101,7 @@ class Desk:
         try:
             with self.memory.release(number) as text:
                 part = path.with_suffix(".part")   # so half a draft never looks approved
-                part.write_text(text, encoding="utf-8")
+                part.write_text(text.removeprefix(MARK), encoding="utf-8")
                 part.rename(path)
         except (LookupError, PermissionError) as error:
             raise Refused(f"Not approved. {error}") from error

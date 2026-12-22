@@ -6,7 +6,8 @@ INSTRUCTIONS = files(__package__).joinpath("instructions.txt").read_text(encodin
 
 DRAFT = {
     "name": "draft",
-    "description": "Save a finished piece of work for the owner to read. It is not sent to anyone.",
+    "description": "Save a finished piece of work for the owner to read. It is not sent to anyone. "
+                   "To redo an earlier draft, use this and not add.",
     "input_schema": {
         "type": "object",
         "properties": {
@@ -15,6 +16,9 @@ DRAFT = {
                          "description": "The number of the earlier draft this one replaces, if any."}},
         "required": ["text"],
         "additionalProperties": False}}
+
+# Starts every draft in the memory, so that a later job does not take one for a fact.
+MARK = "DRAFT (not a fact)\n"
 
 
 @dataclass(frozen=True)
@@ -25,11 +29,12 @@ class Outcome:
     tokens: int
 
 
-def work(job, model, memory, rules, today, record, steps=40, tokens=300_000):
+def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000):
     """Do one job.
 
     `model` starts a conversation (see models.py), `memory` is one job's session (see
-    memories.py), and `record` is called with everything that goes to or comes from the model.
+    memories.py), `drafts` is the owner's list of drafts, and `record` is called with everything
+    that goes to or comes from the model.
     The rules reach the model from here, in every request. No tool can read or change them.
     """
     if steps < 1:
@@ -38,26 +43,38 @@ def work(job, model, memory, rules, today, record, steps=40, tokens=300_000):
                           memory.instructions, f"Today is {today}."])
     tools = [*memory.tools, DRAFT]
     record("start", model=model.name, system=system, tools=tools, job=job)
-    conversation, drafts, used = model.start(system, tools), [], 0
+    conversation, saved, used = model.start(system, tools), [], 0
 
     def call(name, arguments):
         if not isinstance(arguments, dict):
             return "Not done. The arguments were not a JSON object."
+        text, replaces = arguments.get("text"), arguments.get("replaces")
+        if name == "add" and (str(text).startswith(MARK) or _any_in(replaces, drafts)):
+            return "Not done. That is a draft. Use draft to redo it, not add."
         if name != "draft":
             return memory.run(name, arguments)
-        text, replaces = arguments.get("text"), arguments.get("replaces")
         if (arguments.keys() - {"text", "replaces"} or not isinstance(text, str)
                 or type(replaces) not in (int, type(None))):
             return "Not done. A draft takes text and, if it replaces one, that draft's number."
-        number, answer = memory.draft(text, replaces)
-        if number is not None:
-            record("draft", number=number)
-            if number not in drafts:
-                drafts.append(number)
+        if replaces is not None and replaces not in drafts:
+            return f"Not done. #{replaces} is not a draft. Use add to replace a note."
+        if not (text := text.removeprefix(MARK)).strip():
+            return "Not done. There is no text to save."
+        number, answer = memory.draft(MARK + text, replaces)
+        if number is not None and number not in saved:
+            drafts.add(number)
+            saved.append(number)
         return answer
 
-    reply = conversation.say(job)
+    ask, new = conversation.say, job
     for step in range(1, steps + 1):
+        try:
+            reply = ask(new)
+        except Exception as error:   # each provider raises its own kinds
+            ended = f"failed: {type(error).__name__}: {error}"
+            text = ""
+            break
+        text = reply.text
         used += reply.tokens
         record("reply", raw=reply.raw, tokens=reply.tokens)
         if reply.stopped or not reply.calls:
@@ -69,6 +86,14 @@ def work(job, model, memory, rules, today, record, steps=40, tokens=300_000):
         if step == steps or used >= tokens:
             ended = "reached the step limit" if step == steps else "reached the token limit"
             break
-        reply = conversation.answer(results)
+        ask, new = conversation.answer, results
     record("end", ended=ended, tokens=used)
-    return Outcome(ended, reply.text, tuple(drafts), used)
+    return Outcome(ended, text, tuple(saved), used)
+
+
+def _any_in(numbers, drafts):
+    """Reads numbers as loosely as the memory does, so that no spelling of one slips past."""
+    try:
+        return any(int(n) in drafts for n in numbers or ())
+    except (TypeError, ValueError, OverflowError):
+        return False   # the memory refuses these

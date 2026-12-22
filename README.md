@@ -32,7 +32,7 @@ agent-memory desk/memory.db add "Plan for Acme: 10 units in 2 shipments"
 
 pip install -e '.[claude]'               # or '.[openai]', with that provider's key set
 leanagent desk work "Ask the haulier for the trucks Acme needs" --model claude:MODEL
-leanagent desk drafts                    # read them, and see which still stand
+leanagent desk drafts                    # read them; see which still stand, and what they rest on
 leanagent desk approve 1234567           # copies it to desk/approved/, and sends nothing
 ```
 
@@ -48,6 +48,8 @@ The assistant sees only memory entries that have no labels, until you allow more
 - **Change your rules.** They are in a file no tool reaches, and the program puts them in every
   request. If the file is missing, no job starts. The model can still misjudge a rule, which is
   why it only writes drafts.
+- **Pass a draft off as something else.** Drafts are marked as drafts in the memory, so a later job
+  doesn't read one as a fact. `drafts` puts a bar before every line and spells out hidden characters.
 - **Send or approve.** There is no tool for it. Approval is a command you run, and it checks again
   that everything the draft rests on still stands.
 - **Reach the files.** It has no shell and no file access. It gets to the memory only through the
@@ -71,6 +73,7 @@ The assistant sees only memory entries that have no labels, until you allow more
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
   `approved; now on hold`.
+- A draft based on limited entries is shown as `LIMITED TO` their labels. Approving it is still up to you.
 - A model that refuses or is cut off ends the job. Nothing is retried on a different model.
 
 ## Tests
