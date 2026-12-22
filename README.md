@@ -1,0 +1,83 @@
+# LeanAgent
+
+A small assistant that does a job for you, remembers what it learns, and writes drafts. It
+cannot send anything. When a fact changes, the drafts that rest on it can't be approved until
+they are redone.
+
+It is one [loop](leanagent/loop.py), five tools and [a few lines of instructions](leanagent/instructions.txt).
+Four tools belong to the memory (`find`, `open`, `add`, `withdraw`) and the fifth is `draft`.
+
+**This is a first version. No real model has used it yet.** Everything here has been checked
+with a scripted stand-in. Use made-up data only: this repository is public, and a job sends what
+the assistant reads to the model's provider.
+
+## See it work, free
+
+Python 3.11 or later.
+
+```sh
+pip install -e .
+python walkthrough.py
+```
+
+The walkthrough has a scripted model draft a request, corrects the fact behind it, and shows the
+old draft being refused and the new one approved.
+
+## Use it
+
+```sh
+leanagent desk init                      # makes the folder "desk"
+nano desk/rules.txt                      # your rules, in plain words
+agent-memory desk/memory.db add "Plan for Acme: 10 units in 2 shipments"
+
+pip install -e '.[claude]'               # or '.[openai]', with that provider's key set
+leanagent desk work "Ask the haulier for the trucks Acme needs" --model claude:MODEL
+leanagent desk drafts                    # read them, and see which still stand
+leanagent desk approve 1234567           # copies it to desk/approved/, and sends nothing
+```
+
+`work` is the only command that costs money. It stops after 40 requests, or makes no new request
+once 300,000 tokens are used. Change either with `--steps` and `--tokens`. The last request can go past
+the token limit, so also set a spending limit with the provider.
+
+The assistant sees only memory entries that have no labels, until you allow more:
+`agent-memory desk/memory.db allow leanagent plan quotes`.
+
+## What the model can't do
+
+- **Change your rules.** They are in a file no tool reaches, and the program puts them in every
+  request. If the file is missing, no job starts. The model can still misjudge a rule, which is
+  why it only writes drafts.
+- **Send or approve.** There is no tool for it. Approval is a command you run, and it checks again
+  that everything the draft rests on still stands.
+- **Reach the files.** It has no shell and no file access. It gets to the memory only through the
+  memory's own commands, which is what makes the memory's rules hold.
+- **Rewrite the record.** `desk/jobs/` keeps everything sent to and received from the model, enough to
+  rebuild each request.
+
+## Swap a part
+
+- **Model:** a class of about thirty lines in [models.py](leanagent/models.py). Claude and OpenAI are there.
+- **Memory:** a class in [memories.py](leanagent/memories.py). There are two so far:
+  [Agent Memory](https://github.com/alindebergASL/Agentmemory), and a plain log to compare it with
+  (`leanagent desk init --memory plain`). Hindsight would be the third.
+
+## Limits
+
+- The conversation only grows. A very long job will hit a limit rather than tidy up after itself.
+- A job can't be paused and resumed. Its drafts and notes are kept, so start another job from those.
+- A draft goes on hold only if the assistant *opened* the entry that changed. If it worked from a
+  search result alone, the draft stays approvable.
+- Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
+- A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
+  `approved; now on hold`.
+- A model that refuses or is cut off ends the job. Nothing is retried on a different model.
+
+## Tests
+
+No model and no network. The provider tests run only where that provider's package is installed.
+
+```sh
+pip install -e '.[claude,openai]'
+python -m unittest
+```

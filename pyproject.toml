@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leanagent"
+version = "0.1.0"
+description = "A small assistant with a memory, which writes drafts and cannot send them."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Its home is moving to github.com/alindebergASL/Agentmemory. Change this line when it has.
+    "agent-memory @ git+https://github.com/alindebergASL/Agent@ec8fa9ee9c0b4bde466c0da00a54d8c8a6a48ee9#subdirectory=memory",
+]
+
+[project.optional-dependencies]
+claude = ["anthropic>=2.24,<3"]
+openai = ["openai>=3.74,<4"]
+
+[project.scripts]
+leanagent = "leanagent.__main__:main"
+
+[tool.setuptools]
+packages = ["leanagent"]
+
+[tool.setuptools.package-data]
+leanagent = ["instructions.txt"]
