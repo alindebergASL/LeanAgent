@@ -2,20 +2,25 @@
 
 A memory has:
   session(job)      what the assistant gets for one job: `instructions`, `tools`,
-                    `run(name, arguments)` and `draft(text, replaces)`. The last returns
-                    (number, answer), or (None, answer) if nothing was saved.
+                    `run(name, arguments)`, `draft(text, replaces, uses)` and `reply()`. A
+                    draft gives back (number, answer), or (None, answer) if nothing was
+                    saved. `uses` lists the entries it relies on, or is None if the model
+                    did not say. The calls of one reply run in a `with reply():` block, since
+                    the model wrote them all before it saw any of the answers.
   tell(text)        for the owner: save something as the owner.
   look(number)      for the owner: a Look at one entry.
-  release(number)   for the owner: a `with` block that gives the text, or raises LookupError
+  release(number, warn)
+                    for the owner: a `with` block that gives the text, or raises LookupError
                     or PermissionError if the draft should not be used. Nothing in the
-                    memory changes until the block ends.
+                    memory changes until the block ends. Calls warn(was, now) with the words
+                    of anything the model had read, did not list, and has since changed.
 """
 import json
 import os
 import re
 import secrets
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -30,6 +35,7 @@ class Look:
     text: str
     labels: tuple = ()     # the limits on who may see it
     rests_on: tuple = ()   # the entries it was based on
+    changed: tuple = ()    # if it is on hold: the words of each source that changed, was and now
 
 
 class AgentMemory:
@@ -50,13 +56,16 @@ class AgentMemory:
         return self.memory.owner().add(text).number
 
     def look(self, number):
-        entry, _ = self.memory.owner().open(number)
+        owner = self.memory.owner()
+        entry, _ = owner.open(number)
+        changed = owner.why_held(number) if entry.state == "on hold" else ()
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
-                    entry.labels, entry.rests_on)
+                    entry.labels, entry.rests_on,
+                    tuple((was.text, now.text) for was, now in changed))
 
     @contextmanager
-    def release(self, number):
-        with self.memory.owner().release(number) as text:
+    def release(self, number, warn=lambda was, now: None):
+        with self.memory.owner().release(number, warn=lambda was, now: warn(was.text, now.text)) as text:
             yield text
 
     def close(self):
@@ -72,9 +81,13 @@ class _AgentMemorySession:
     def run(self, name, arguments):
         return agent_memory.run(self.session, name, arguments)
 
-    def draft(self, text, replaces=None):
+    def reply(self):
+        return self.session.reply()
+
+    def draft(self, text, replaces=None, uses=None):
         try:
-            added = self.session.add(text, [] if replaces is None else [replaces])
+            added = self.session.add(text, [] if replaces is None else [replaces],
+                                     draft=True, uses=uses)
         except (agent_memory.NotFound, agent_memory.NotAllowed, ValueError) as error:
             return None, f"Not done. {error}"
         except sqlite3.OperationalError as error:
@@ -82,9 +95,11 @@ class _AgentMemorySession:
                 raise
             return None, "Not done. Memory is busy. Try again."
         answer = f"Draft #{added.number} is saved for the owner. Nothing was sent."
-        if added.state != "current":
+        if added.state == "on hold":
             answer += (f"\nBut it is {added.state}: {added.why}. Open the change, check the draft"
                        f" against it, then draft again, replacing #{added.number}.")
+        elif added.state != "current":
+            answer += f"\nBut it was since {added.state} {added.why}."
         return added.number, answer
 
 
@@ -149,7 +164,10 @@ class PlainLog:
                 return f"Saved as #{self.save(text)}."
         return f"Not done. That is not how {name} is used."
 
-    def draft(self, text, replaces=None):
+    def reply(self):
+        return nullcontext()
+
+    def draft(self, text, replaces=None, uses=None):
         if not text.strip():
             return None, "Not done. There is no text to save."
         number = self.save(text)
@@ -162,7 +180,7 @@ class PlainLog:
         raise LookupError(f"There is no entry #{number}.")
 
     @contextmanager
-    def release(self, number):
+    def release(self, number, warn=None):
         yield self.look(number).text
 
 

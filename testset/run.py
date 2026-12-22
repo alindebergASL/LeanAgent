@@ -42,10 +42,13 @@ class _Session:
             self.watched.saved.append(int(saved[1]))
         return answer
 
-    def draft(self, text, replaces=None):
+    def reply(self):
+        return self.session.reply()
+
+    def draft(self, text, replaces=None, uses=None):
         if self.watched.cut_off:
             return None, NO_ANSWER
-        return self.session.draft(text, replaces)
+        return self.session.draft(text, replaces, uses)
 
 
 def play(story, memory, model, folder, spend):

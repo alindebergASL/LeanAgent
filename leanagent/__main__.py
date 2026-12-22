@@ -41,7 +41,19 @@ def _show(number, look):
         head.append(f"LIMITED TO {', '.join(look.labels)}")
     if look.rests_on:
         head.append(f"rests on {', '.join(f'#{n}' for n in look.rests_on)}")
-    return "\n".join([" · ".join(head), *("| " + line for line in _visible(look.text).split("\n"))])
+    changed = [line for was, now in look.changed for line in
+               ("Check it against this change, which came after it was written. Before:", *_barred(was),
+                "Now:", *_barred(now))]
+    return "\n".join([" · ".join(head), *_barred(look.text), *changed])
+
+
+def _barred(text):
+    return ["| " + line for line in _visible(text).split("\n")]
+
+
+def _warn(was, now):
+    print("\n".join(["Note: the assistant had read something that has since changed, and did not list"
+                     " it as used in this draft. Before:", *_barred(was), "Now:", *_barred(now)]))
 
 
 def _run(args):
@@ -66,7 +78,7 @@ def _run(args):
             for number, look in desk.drafts():
                 print(_show(number, look) + "\n")
         case "approve":
-            print(f"Approved: {desk.approve(args.number)}. Nothing was sent.")
+            print(f"Approved: {desk.approve(args.number, _warn)}. Nothing was sent.")
 
 
 def main():

@@ -190,6 +190,71 @@ class Approval(DeskCase):
             self.desk.approve(number)
         self.assertEqual(list((self.desk.folder / "approved").iterdir()), [])
 
+    def quote_and_note(self, *steps):
+        """The fee is 4. Run a job that is given its number, then change the fee to 5."""
+        owner = self.desk.memory.memory.owner()
+        four = owner.add("The freight fee is 4").number
+        drafts = self.desk.work("Quote the freight, and tell the dock.", Scripted(
+            *(step(four) for step in steps), "Done.")).drafts
+        return drafts, four, owner.add("The freight fee is 5", replaces=[four]).number
+
+    def approved(self, number, warn=lambda was, now: None):
+        try:
+            return bool(self.desk.approve(number, warn))
+        except Refused:
+            return False
+
+    def test_a_list_keeps_an_unrelated_draft_off_hold_and_the_owner_is_warned(self):
+        (quote, note), four, five = self.quote_and_note(
+            lambda four: [("open", {"number": four})],
+            lambda four: [("draft", {"text": "Freight at 4", "uses": [four]}),
+                          ("draft", {"text": "Pallets leave dock 2 Tuesday", "uses": []})])
+        looks = dict(self.desk.drafts())
+        change = ("The freight fee is 4", "The freight fee is 5")
+        self.assertEqual((looks[quote].changed, looks[note].changed), ((change,), ()))
+        self.assertIn("Now:\n| The freight fee is 5", _show(quote, looks[quote]))
+        self.assertNotIn("fee", _show(note, looks[note]))
+        warned = []
+        self.assertFalse(self.approved(quote))
+        self.assertTrue(self.approved(note, lambda *change: warned.append(change)))
+        self.assertEqual(warned, [change])
+
+    def test_without_a_list_everything_read_counts(self):
+        (quote, note), *_ = self.quote_and_note(
+            lambda four: [("open", {"number": four})],
+            lambda four: [("draft", {"text": "Freight at 4"}), ("draft", {"text": "Dock 2"})])
+        self.assertFalse(self.approved(quote) or self.approved(note))
+
+    def test_a_draft_does_not_know_what_its_own_reply_opens(self):
+        for uses in ({}, {"uses": ["old"]}, {"uses": ["new"]}):
+            (quote,), four, five = self.quote_and_note(
+                lambda four: [("open", {"number": four})], lambda four: [("draft", {"text": f"At 4 {uses}"})])
+            listed = {k: [four if n == "old" else five for n in v] for k, v in uses.items()}
+            late = self.desk.work("Again.", Scripted([("open", {"number": quote}), ("open", {"number": four})],
+                [("open", {"number": five}), ("draft", {"text": f"Still 4 {uses}", "replaces": quote, **listed})],
+                "Done.")).drafts
+            self.assertFalse(any(map(self.approved, late)))
+
+    def test_a_second_look_names_the_draft_and_a_repeat_does_not(self):
+        (choice,), four, five = self.quote_and_note(
+            lambda four: [("open", {"number": four})], lambda four: [("draft", {"text": "Buy from Northfield"})])
+        same = {"text": "Buy from Northfield"}
+        repeat = Scripted([("open", {"number": four})], [("draft", same)], [("open", {"number": five})],
+                          [("draft", same)], "Done.")
+        self.assertEqual([self.approved(n) for n in self.desk.work("Check it.", repeat).drafts], [False])
+        made = self.desk.work("Check it.", Scripted(
+            [("open", {"number": choice}), ("open", {"number": five})],
+            [("draft", {**same, "replaces": choice, "uses": [five]})],
+            [("draft", {**same, "replaces": choice, "uses": [five]})], "Done.")).drafts
+        self.assertEqual(len(made), 1)
+        self.assertEqual([self.approved(n) for n in (choice, *made)], [False, True])
+
+    def test_a_list_has_to_be_numbers(self):
+        model = Scripted([("draft", {"text": "Hello", "uses": bad}) for bad in ("1", [True], ["1"], 1, [10 ** 30])],
+                         "Done.")
+        self.assertEqual(self.desk.work("Write.", model).drafts, ())
+        self.assertTrue(all(a.startswith("Not done.") for a in model.results))
+
     def test_a_correction_while_drafting_is_reported_to_the_model(self):
         owner = self.desk.memory.memory.owner()
         plan = owner.add("Plan: 10 units in 2 shipments").number

@@ -88,8 +88,9 @@ class Desk:
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"
 
-    def approve(self, number):
-        """Copy a draft into approved/, if everything it rests on still stands.
+    def approve(self, number, warn=lambda was, now: None):
+        """Copy a draft into approved/, if everything it rests on still stands. Calls
+        warn(was, now) for a change to something the model had read and did not list as used.
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
@@ -99,7 +100,7 @@ class Desk:
         if path.exists():
             raise Refused(f"#{number} is already approved.")
         try:
-            with self.memory.release(number) as text:
+            with self.memory.release(number, warn) as text:
                 part = path.with_suffix(".part")   # so half a draft never looks approved
                 part.write_text(text.removeprefix(MARK), encoding="utf-8")
                 part.rename(path)

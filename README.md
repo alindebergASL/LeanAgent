@@ -68,8 +68,14 @@ The assistant sees only memory entries that have no labels, until you allow more
 
 - The conversation only grows. A very long job will hit a limit rather than tidy up after itself.
 - A job can't be paused and resumed. Its drafts and notes are kept, so start another job from those.
-- A draft goes on hold only if the assistant *opened* the entry that changed. If it worked from a
-  search result alone, the draft stays approvable.
+- The assistant lists the entries a draft uses, and a change to one of those puts it on hold. If it leaves
+  one out that it had read, `approve` tells you that it changed but does not stop. If it gives no list,
+  everything it opened or saved in that job counts, so unrelated drafts are held too.
+- A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
+  a search result alone, the draft stays approvable.
+- The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
+  opens the change and then, in a later reply, saves the draft as replacing the held one.
+- A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
   `approved; now on hold`.
