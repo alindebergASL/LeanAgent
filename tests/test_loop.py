@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -213,11 +214,29 @@ class Approval(DeskCase):
         change = ("The freight fee is 4", "The freight fee is 5")
         self.assertEqual((looks[quote].changed, looks[note].changed), ((change,), ()))
         self.assertIn("Now:\n| The freight fee is 5", _show(quote, looks[quote]))
-        self.assertNotIn("fee", _show(note, looks[note]))
+        head, _, warning, *_ = _show(note, looks[note]).split("\n")
+        self.assertEqual((head, looks[note].unlisted), (f"#{note} · current", (change,)))
+        self.assertIn("did not list it as used", warning)
         warned = []
         self.assertFalse(self.approved(quote))
         self.assertTrue(self.approved(note, lambda *change: warned.append(change)))
         self.assertEqual(warned, [change])
+
+    def test_a_note_can_list_what_it_is_based_on(self):
+        made = []       # the numbers of the fee, the cost and the dock plan
+
+        def then(*calls):
+            def step(answers):
+                made.append(int(re.search(r"#(\d+)", answers[0])[1]))
+                return [(tool, {"text": text, "uses": [made[i] for i in uses]}) for tool, text, uses in calls]
+            return step
+        quote, note = self.desk.work("Work out the cost.", Scripted(
+            [("add", {"text": "The freight fee is 4"})],
+            then(("add", "The landed cost is 104", [0])),
+            then(("add", "The Tuesday load uses dock 2", [])),
+            then(("draft", "Offer: 104", [1]), ("draft", "Pallets leave dock 2", [2])), "Done.")).drafts
+        self.desk.memory.memory.owner().add("The freight fee is 5", replaces=[made[0]])
+        self.assertEqual([self.approved(quote), self.approved(note)], [False, True])
 
     def test_without_a_list_everything_read_counts(self):
         (quote, note), *_ = self.quote_and_note(

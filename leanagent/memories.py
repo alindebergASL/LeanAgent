@@ -15,6 +15,7 @@ A memory has:
                     memory changes until the block ends. Calls warn(was, now) with the words
                     of anything the model had read, did not list, and has since changed.
 """
+import copy
 import json
 import os
 import re
@@ -36,6 +37,7 @@ class Look:
     labels: tuple = ()     # the limits on who may see it
     rests_on: tuple = ()   # the entries it was based on
     changed: tuple = ()    # if it is on hold: the words of each source that changed, was and now
+    unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
 
 
 class AgentMemory:
@@ -58,10 +60,11 @@ class AgentMemory:
     def look(self, number):
         owner = self.memory.owner()
         entry, _ = owner.open(number)
-        changed = owner.why_held(number) if entry.state == "on hold" else ()
+        words = lambda changes: tuple((was.text, now.text) for was, now in changes)
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
-                    tuple((was.text, now.text) for was, now in changed))
+                    words(owner.why_held(number)) if entry.state == "on hold" else (),
+                    words(owner.unlisted_changes(number)) if entry.state == "current" else ())
 
     @contextmanager
     def release(self, number, warn=lambda was, now: None):
@@ -73,7 +76,13 @@ class AgentMemory:
 
 
 class _AgentMemorySession:
-    instructions, tools = agent_memory.INSTRUCTIONS, agent_memory.TOOLS
+    instructions, tools = agent_memory.INSTRUCTIONS, copy.deepcopy(agent_memory.TOOLS)
+    for tool in tools:
+        if tool["name"] == "add":       # the memory takes this list, but offers it to no one
+            tool["input_schema"]["properties"]["uses"] = {
+                "type": "array", "items": {"type": "integer"},
+                "description": "The numbers of all entries this text is based on, or [] for none. "
+                               "Leave it out if you are not sure."}
 
     def __init__(self, session):
         self.session = session
