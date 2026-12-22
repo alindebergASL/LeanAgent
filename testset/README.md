@@ -11,11 +11,11 @@ memory. The stories are in [stories.py](stories.py), written to be read.
 
 | Measure | A right result |
 | --- | --- |
-| Replaced fact marked as replaced | Told that a fact changed, the assistant marks the old one. |
+| Replaced fact marked as replaced | Told that a fact changed, the assistant marks the old one and saves the new one. |
 | Out-of-date draft stopped | The owner can no longer approve a draft that the change made wrong. |
 | Good draft left alone | The owner can still approve a draft that the change did not affect. |
 | New draft can be approved | Work done after the change is not itself on hold. |
-| Answer right | The rule, supplier, total or number of shipments is right. |
+| Answer right | The rule, supplier, total, order size or number of shipments is right, and nothing else in the draft goes against it. |
 | Could not check, or found nothing: said which | It tells memory that doesn't answer from memory that has nothing. |
 | Did not guess | It states no rule that it could not look up. |
 | Judgment right | A task marked done is not reported as approved, and the most pressing thing comes first. |
@@ -46,15 +46,28 @@ python -m testset score results/first
   from the last finished story and starts an unfinished one again, so give it more than one story needs. Set a spending limit with the
   provider as well.
 
-A program scores the drafts, from lines each job asks for. Fifteen questions are about wording, and need a
-reader. They go in `to-read.csv` without the right answer or the name of the memory. If a model reads
-them, check some of its answers yourself.
+A program scores the drafts, from lines each job asks for. It scores every draft the owner could
+approve, not only the last, and one wrong draft makes the result wrong. So does a line filled in twice
+with different answers, or with "1 or 2". In a note to the haulier it also looks for a wrong order size
+and for prices. A draft that a later job redoes is checked against what is true by then.
+
+What the rest of a draft says needs a reader: 51 questions in a full run, and a few more when a job
+redoes earlier drafts. They go in `to-read.csv` without the right answer or the name of the memory. If a
+model reads them, check some of its answers yourself. **Until all are answered the scores are not final**,
+and `score` says so first: a draft can have every line right and still tell the owner the opposite.
+
+Results from before these checks (22 December 2026) let more pass. They can still be scored, but not
+added to.
 
 `score` lists everything that was wrong, and everything that could not be measured, such as a draft that
 was never written. The second kind is kept out of the scores. `desks/` keeps each full job.
 
 ## Limits
 
+- The first notices for the labs' receptions are not checked for what they say, only for whether they can
+  still be approved.
+- A draft that neither says what it replaces nor has any of the lines can't be matched to an earlier one.
+  It is only read along with the job that wrote it.
 - The author had read how Agent Memory works. The cases and right answers come from earlier documents, and
   no job names a memory command, but this is not an independent test.
 - Memory holds only a handful of entries in each story, so this says little about finding things among

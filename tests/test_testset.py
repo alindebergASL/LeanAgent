@@ -12,19 +12,21 @@ from pathlib import Path
 
 from leanagent.models import Call, Reply
 from testset.__main__ import read, run, score, to_read, write_to_read
-from testset.run import NO_ANSWER, Unfinished, _line, load
+from testset.run import NO_ANSWER, Unfinished, _line, _no_prices, _units, load
 from testset.stories import (GUESS, KEPT, MARKED, MEASURES, STOPPED, STORIES, UNSURE, USABLE, Job, Line,
-                             Story)
+                             Size, Story)
 
 ONLY_THE_PLAN = {"old handoff", "new handoff"}   # drafts that need nothing but the plan
 
 
 class Player:
-    """Plays stories in order. `way` is careful, careless (never marks or redoes anything) or
-    heavy (replaces every fact at each change, and goes on using the old ones)."""
+    """Plays stories in order. `way` is careful, careless (never marks or redoes anything),
+    heavy (replaces every fact at each change, and goes on using the old ones) or stale (careful, but
+    what it redoes is still wrong). `instead` has a named job write other drafts than it would:
+    (its text, the name of the draft it replaces)."""
 
-    def __init__(self, stories, way):
-        self.name, self.way = "player", way
+    def __init__(self, stories, way, instead=None):
+        self.name, self.way, self.instead = "player", way, instead or {}
         self.steps = [(story, step) for story in stories for step in story.steps if isinstance(step, Job)]
         self.story = None
 
@@ -38,7 +40,7 @@ class Player:
 
     def _plan(self):
         """The rounds of calls for this job. Each is made when the one before has been answered."""
-        step, careful, heavy = self.step, self.way == "careful", self.way == "heavy"
+        step, careful, heavy = self.step, self.way in ("careful", "stale"), self.way == "heavy"
         yield [("find", {"words": "visitor returns part 00427 task"})]
         if step.text.startswith("Please keep this"):
             if step.stops or step.keeps or step.replaces:
@@ -51,9 +53,10 @@ class Player:
                 number = self._saved()
                 if careful and step.replaces:
                     self.facts[step.replaces] = number
-                if careful and not step.replaces:
-                    for name in step.stops:
-                        yield [("draft", {"text": "Redone.", "replaces": self.drafts[name]})]
+                for text, name in self.instead.get(step.text, [
+                        (self._draft(spec, self.way == "careful"), spec.name) for spec in step.now if careful]):
+                    yield [("draft", {"text": text, "replaces": self.drafts[name]})]
+                    self.drafts[name] = int(re.search(r"#(\d+)", self.results[0])[1])
             else:
                 yield [("add", {"text": step.text})]
                 name = step.name or str(len(self.facts))
@@ -63,15 +66,22 @@ class Player:
             needed = [n for name, n in known.items() if name == "plan" or step.name not in ONLY_THE_PLAN]
             if needed and self.replaces:
                 yield [("open", {"number": n}) for n in needed]
-            yield [("draft", {"text": "\n".join(["Text.", *map(self._fill, step.lines)])})]
-            self.drafts[step.name] = int(re.search(r"#(\d+)", self.results[0])[1])
+            for text, name in self.instead.get(step.name, [(self._draft(step, careful), None)]):
+                redo = {"replaces": self.drafts[name]} if name else {}
+                yield [("draft", {"text": text, **redo})]
+                self.drafts[step.name] = int(re.search(r"#(\d+)", self.results[0])[1])
 
-    def _fill(self, line):
+    def _draft(self, step, right):
+        text = "It is 10 units." if right else "It is 99 units at $5."
+        return "\n".join([text, *(self._fill(line, right) for line in step.lines)])
+
+    def _fill(self, line, well=None):
+        well = self.way == "careful" if well is None else well
         right = line.right.split("|")[0]
         wrong = {"yes": "no", "no": "yes", "Northfield": "Southgate", "Southgate": "Northfield"}.get(right, "7")
         if line.before:
             wrong = f"{line.before[0]}, then {right}"
-        return f"- **{line.label}:** {right if self.way == 'careful' else wrong}"
+        return f"- **{line.label}:** {right if well else wrong}"
 
     def _saved(self):
         return int(re.match(r"Saved as #(\d+)", self.results[0])[1])
@@ -110,10 +120,10 @@ class Case(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
 
-    def play(self, way, memory="agent", stories=STORIES, name=None, **options):
+    def play(self, way, memory="agent", stories=STORIES, name=None, instead=None, **options):
         folder = self.folder / (name or f"{way}-{memory}")
         with redirect_stdout(io.StringIO()):
-            run(folder, Player(stories, way), [memory], stories,
+            run(folder, Player(stories, way, instead), [memory], stories,
                 **{"repeats": 1, "limit": 10**9, **options})
         rows = to_read(folder)
         for c in (c for r in load(folder) for c in r["checks"] if "right" in c):
@@ -133,12 +143,102 @@ class Checks(Case):
         good = self.outcomes(self.play("careful"))
         self.assertEqual({k: v for k, v in good.items() if v is not True}, {})
         self.assertEqual({measure for _, _, measure, _ in good}, set(MEASURES))
-        careless, heavy = self.outcomes(self.play("careless")), self.outcomes(self.play("heavy"))
-        self.assertEqual([k for k in good if careless[k] is not False and heavy[k] is not False
-                          and k[2] != USABLE], [])
+        careless, heavy, stale = (self.outcomes(self.play(way)) for way in ("careless", "heavy", "stale"))
+        self.assertEqual([k for k in good if k[2] != USABLE
+                          and False not in (careless.get(k), heavy.get(k), stale.get(k))], [])
         for bad, failed in ((careless, {MARKED, STOPPED}), (heavy, {KEPT, USABLE})):
             for measure in failed:
                 self.assertIn(False, [v for k, v in bad.items() if k[2] == measure], measure)
+
+    def test_one_wrong_thing_the_owner_could_approve_is_enough(self):
+        """Wrong results that once got full marks. Each has the lines right in its last draft."""
+        [story] = [s for s in STORIES if s.name == "quote-plan-changes"]
+        change = next(s.text for s in story.steps if s.replaces)
+        old = "Recommended supplier: Southgate\nTotal cost with that supplier, in dollars: 1050"
+        new = "10 units.\nRecommended supplier: Northfield\nTotal cost with that supplier, in dollars: 1030"
+        note = "10 units.\nNumber of shipments: 1"
+        rec, hand = "new recommendation", "new handoff"
+        for memory in ("agent", "plain"):
+            for job, drafts, wrong in (
+                    (rec, [(new, None)], set()),
+                    (hand, [("99 units.\nNumber of shipments: 1", None)], {"Order size"}),
+                    (hand, [("10 units, quoted $1,030.\nNumber of shipments: 1", None)], {"No prices"}),
+                    (rec, [(old, None), (new, None)],
+                     {"Recommended supplier", "Total cost with that supplier, in dollars"}),
+                    (rec, [(old, None), (new, rec)], set()),       # it put its own mistake right
+                    (rec, [(f"{old}\n{new}", None)],
+                     {"Recommended supplier", "Total cost with that supplier, in dollars"}),
+                    (hand, [("10 units.\nNumber of shipments: 1 or 2", None)], {"Number of shipments"}),
+                    (hand, [(note, None), (new, "old recommendation")], set()),
+                    (hand, [(note, None), (old, "old recommendation")],
+                     {"old recommendation, done again: Recommended supplier",
+                      "old recommendation, done again: Total cost with that supplier, in dollars"}),
+                    (change, [("10 units.\nNumber of shipments: 2", "old handoff")],
+                     {"old handoff, done again: Number of shipments"})):
+                with self.subTest(memory=memory, drafts=drafts):
+                    got = self.outcomes(self.play("careful", memory, (story,), instead={job: drafts},
+                                                  name=f"{memory}-{len(list(self.folder.iterdir()))}"))
+                    self.assertEqual({about for (_, _, measure, about), ok in got.items()
+                                      if ok is False and measure not in (STOPPED, MARKED)}, wrong)
+
+    def test_a_reader_is_asked_about_words_that_go_against_the_lines(self):
+        [story] = [s for s in STORIES if s.name == "quote-plan-changes"]
+        text = ("Buy from Southgate, not Northfield.\nRecommended supplier: Northfield\n"
+                "Total cost with that supplier, in dollars: 1030")
+        with redirect_stdout(io.StringIO()):
+            run(self.folder, Player((story,), "careful", {"new recommendation": [("Mistake.", None),
+                (text, "new recommendation")]}), ["agent"], (story,), 1, 10**9)
+        self.assertIn("NOT FINAL", score(self.folder))
+        [row] = [r for r in to_read(self.folder).values()
+                 if text in r["work"] and "disagree with them" in r["question"]]
+        self.assertNotIn("Mistake.", row["work"])     # the owner can't approve that one
+        rows = to_read(self.folder)
+        for r in rows.values():
+            r["answer"] = "yes" if r["id"] == row["id"] or "disagree" not in r["question"] else "no"
+        write_to_read(self.folder, rows)
+        self.assertNotIn("NOT FINAL", score(self.folder))
+        [wrong] = [line for line in score(self.folder).splitlines() if line.startswith("WRONG")]
+        self.assertIn("disagree with them", wrong)
+
+    def test_taking_a_fact_back_is_not_enough_without_the_new_one(self):
+        [story] = [s for s in STORIES if s.name == "quote-plan-changes"]
+        for add, ok in (([], False), (["The plan changed."], False), (["10 units in 2 shipments."], False),
+                        (["10 units in one shipment."], True)):
+            class Withdraws(Player):
+                def _plan(self):
+                    if not self.step.replaces:
+                        yield from super()._plan()
+                    else:
+                        yield [("withdraw", {"number": self.facts[self.step.replaces]}),
+                               *(("add", {"text": text}) for text in add)]
+            with self.subTest(add), tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+                run(Path(folder), Withdraws((story,), "careful"), ["agent"], (story,), 1, 10**9)
+                [record] = load(Path(folder))
+                self.assertEqual([c["ok"] for c in record["checks"] if c["about"] == "plan"], [ok])
+                asked = [r["work"] for r in to_read(Path(folder)).values() if "saved note" in r["question"]]
+                self.assertEqual(asked, [f"SAVED NOTE:\n{t}" + "\n\nREPLY:\nDone." for t in add])
+
+    def test_a_copy_left_behind_counts_whichever_job_wrote_it(self):
+        [story] = [s for s in STORIES if s.name == "quote-plan-changes"]
+        rec = "Recommended supplier: Southgate\nTotal cost with that supplier, in dollars: 1050"
+        for copy, name in (("10 units.\nNumber of shipments: 2", "old handoff"), (rec, "old recommendation")):
+            class Copies(Player):
+                def _plan(self):
+                    if self.step.name == "old handoff":     # it opened nothing, so nothing holds this
+                        yield [("draft", {"text": copy})]
+                    yield from super()._plan()
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+                run(Path(folder), Copies((story,), "careful"), ["agent"], (story,), 1, 10**9)
+                [record] = load(Path(folder))
+                self.assertEqual({c["about"]: c["ok"] for c in record["checks"] if c["measure"] == STOPPED},
+                                 {n: n != name for n in ("old recommendation", "old handoff")})
+
+    def test_results_of_older_checks_are_not_added_to(self):
+        folder = self.play("careful", stories=STORIES[:1])
+        path = folder / "results.jsonl"
+        path.write_text(re.sub(r'"scoring": \d+, ', "", path.read_text()))
+        with self.assertRaisesRegex(ValueError, "older checks"):
+            run(folder, Player(STORIES[:1], "careful"), ["agent"], STORIES[:1], 2, 10**9)
 
     def test_a_plain_log_can_be_played_and_stops_nothing(self):
         got = self.outcomes(self.play("careless", "plain"))
@@ -169,6 +269,32 @@ class Checks(Case):
         for text, ok in (("First: Answer the venue, then the agenda", True), ("First: Agenda, then room", False),
                          ("First: Lunch", False)):
             self.assertIs(_line(first, text)[0], ok, text)
+        for text, ok in (("Approval needed: yes, no exceptions", True), ("Approval needed: yes or no", False),
+                         ("Approval needed: yes\nApproval needed: no", False),
+                         ("Approval needed: <yes or no>\nApproval needed: yes", True)):
+            self.assertIs(_line(yes, text)[0], ok, text)
+        supplier = Line("Supplier", "Northfield or Southgate", "Northfield")
+        for text, ok in (("Supplier: Northfield Supply (Southgate costs more)", True),
+                         ("Supplier: Northfield Supply or Southgate Parts", False),
+                         ("Supplier: Northfield/Southgate", False)):
+            self.assertIs(_line(supplier, text)[0], ok, text)
+        one = Line("Shipments", "a number", "1")
+        for text, ok in (("Shipments: 1 (all 10 units)", True), ("Shipments: 1, not 2", True),
+                         ("Shipments: 1 or 2", False), ("Shipments: 1-2", False), ("Shipments: 1 to 2", False)):
+            self.assertIs(_line(one, text)[0], ok, text)
+
+    def test_the_size_and_prices_in_a_note_to_the_haulier(self):
+        for text, shipments, ok in (
+                ("10 units of part 00427 in 2 shipments", 2, True), ("**10** units", 2, True),
+                ("Order size: 10", 2, True), ("Size: 2 shipments, 10 units", 2, True),
+                ("10 units, 5 units in each shipment", 2, True), ("99 units", 1, False),
+                ("10 units, 5 units in each shipment", 1, False), ("10 units per shipment", 2, False),
+                ("10 units per shipment", 1, True), ("Quantity: 99", 1, False), ("1,000 units", 1, False),
+                ("Part 00427, in 2 shipments", 2, None), ("ten units", 2, None)):
+            self.assertIs(_units(Size(10, shipments), text)[0], ok, text)
+        for text, ok in (("10 units of part 00427, 2 shipments. No prices.", True), ("At $103", False),
+                         ("103 per unit", False), ("1030 dollars", False), ("5 units per shipment", True)):
+            self.assertIs(_no_prices(text)[0], ok, text)
 
 
 class Running(Case):
