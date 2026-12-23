@@ -42,6 +42,10 @@ class Change:
     source: int = 0        # the number of what changed, and of the change itself
     change: int = 0
 
+    def __iter__(self):
+        """The old words and the new: `was, now = change`."""
+        return iter((self.was, "\n".join(self.now) or "Taken back, and nothing stands in its place."))
+
 
 @dataclass(frozen=True)
 class Look:

@@ -141,7 +141,7 @@ class Desk:
             look = self.look(number)
             with self.memory.release(number, look) as text:
                 for change in look.unlisted:
-                    warn(change.was, "\n".join(change.now) or "Taken back, and nothing stands in its place.")
+                    warn(*change)
                 part = path.with_suffix(".part")   # so half a draft never looks approved
                 part.write_text(text.removeprefix(MARK), encoding="utf-8")
                 part.rename(path)

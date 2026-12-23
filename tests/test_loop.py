@@ -322,6 +322,7 @@ class Approval(DeskCase):
         owner.withdraw(five)
         [change] = self.desk.look(note).unlisted
         self.assertEqual((change.now, change.reason), (("The freight fee is 4",), ""))
+        self.assertEqual([*change], ["The freight fee is 5", "The freight fee is 4"])
         self.assertIn("Taken back, so this stands again:\n| The freight fee is 4", listing(self.desk.drafts()))
         owner.add("The freight fee is 6", replaces=[four])
         self.assertEqual(self.desk.look(note).unlisted[0].now, ("The freight fee is 6",))
