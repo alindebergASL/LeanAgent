@@ -222,8 +222,10 @@ class Switchboard:
         class Server(socketserver.ThreadingUnixStreamServer):
             daemon_threads = True
 
-        if os.path.exists(self.path):
-            os.unlink(self.path)
+        try:
+            os.unlink(self.path)        # left by an earlier run
+        except FileNotFoundError:
+            pass
         server = Server(self.path, Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         return server

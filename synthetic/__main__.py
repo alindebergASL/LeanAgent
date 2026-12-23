@@ -23,17 +23,20 @@ class Models:
 
     def __init__(self, folder, minutes, effort=None):
         self.folder, self.minutes, self.effort, self.board = folder, minutes, effort, None
+        self.lock = threading.Lock()
 
     def seat(self, name, seat):
         provider, _, label = name.partition(":")
         if provider != "bridge":
             return choose(name, self.effort)
-        if self.board is None:
-            self.board = Switchboard(self.folder, self.minutes)
-            self.board.serve()
-            print(f"Waiting for replies from outside. Each one who answers runs:\n"
-                  f"    python3 {self.board.client} take SEAT NAME\n"
-                  "with the seat it is to fill and a name of its own.", flush=True)
+        with self.lock:     # desks played at once must share one board
+            if self.board is None:
+                board = Switchboard(self.folder, self.minutes)
+                board.serve()
+                self.board = board
+                print(f"Waiting for replies from outside. Each one who answers runs:\n"
+                      f"    python3 {board.client} take SEAT NAME\n"
+                      "with the seat it is to fill and a name of its own.", flush=True)
         return BridgeModel(self.board, seat, label or "unnamed")
 
     def socket(self, name):
@@ -55,12 +58,16 @@ def _together(jobs, at_once):
     def one(job):
         try:
             job()
-        except Unfinished as why:
+        except (Unfinished, TimeoutError) as why:
             with lock:
                 failed.append(str(why))
     with ThreadPoolExecutor(max(1, at_once)) as pool:
         list(pool.map(one, jobs))
     return failed
+
+
+def _unread(home):
+    raise Unfinished(f"{home.name}: the reader's answers could not be used.")
 
 
 def _parser():
@@ -135,12 +142,14 @@ def main():
             case "read":
                 source = Models(args.folder, args.minutes, args.effort)
                 homes = sorted(p for p in args.folder.iterdir() if (p / "days.jsonl").exists())
-                jobs = [lambda h=h: judge.read(source.seat(args.model, "judge"),
-                                               WORLDS[h.name.rsplit("-", 2)[0]], h)
+                jobs = [lambda h=h, model=source.seat(args.model, "judge"):
+                        judge.read(model, WORLDS[h.name.rsplit("-", 2)[0]], h) or _unread(h)
                         for h in homes if judge.unread(h)]
-                _together(jobs, args.together)
+                failed = _together(jobs, args.together)
                 source.stop()
                 print(judge.score(args.folder, WORLDS))
+                if failed:
+                    sys.exit("Not judged. The same command asks again:\n" + "\n".join(failed))
             case "score":
                 print(judge.score(args.folder, WORLDS))
     except (ValueError, OSError, ImportError) as error:

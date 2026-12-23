@@ -78,6 +78,19 @@ class Listening:
         return Conversation()
 
 
+class _quiet:
+    """Keep what a command prints out of the test output."""
+
+    def __enter__(self):
+        import contextlib
+        import io
+        self.stack = contextlib.ExitStack()
+        self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+
+    def __exit__(self, *error):
+        self.stack.close()
+
+
 class Folder(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -386,7 +399,28 @@ class TheBridge(Folder):
         self.assertEqual((reply.text, reply.calls), ("Hello.", ()))
 
 
-class TheCommand(unittest.TestCase):
+class TheCommand(Folder):
+    def test_desks_played_at_once_share_one_board(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from synthetic.__main__ import Models
+        (self.folder / "sock").touch()      # as an earlier run leaves it
+        source = Models(self.folder, 1)
+        self.addCleanup(lambda: source.board.stop(0))
+        with ThreadPoolExecutor(8) as pool, _quiet():
+            models = list(pool.map(lambda n: source.seat("bridge:test", "judge"), range(8)))
+        self.assertEqual({id(m.board) for m in models}, {id(source.board)})
+        model = models[0]
+        thread = threading.Thread(target=lambda: subprocess.run(
+            [sys.executable, source.board.client, "take", "judge", "w1"], capture_output=True, timeout=60))
+        thread.start()
+        with self.assertRaises(TimeoutError):       # taken, and then nobody answers
+            bridge.UNANSWERED, keep = 1, bridge.UNANSWERED
+            try:
+                model.start("Judge.", []).say("Questions.")
+            finally:
+                bridge.UNANSWERED = keep
+        thread.join(30)
+
     def test_it_lists_what_there_is(self):
         listed = subprocess.run([sys.executable, "-m", "synthetic", "list"], capture_output=True, text=True,
                                 cwd=Path(__file__).parent.parent, timeout=60).stdout
