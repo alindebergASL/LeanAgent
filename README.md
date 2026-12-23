@@ -4,8 +4,8 @@ A small assistant that does a job for you, remembers what it learns, and writes 
 cannot send anything. When a fact changes, the drafts that rest on it can't be approved until
 they are redone.
 
-**This branch is an experiment:** the assistant can also [read one folder](#read-a-folder-experiment) and
-[go on with a job that stopped](#go-on-with-a-job-that-stopped-experiment).
+**This branch is an experiment:** the assistant can also [keep the agenda of a meeting](#keep-a-meetings-agenda-experiment),
+[read one folder](#read-a-folder-experiment) and [go on with a job that stopped](#go-on-with-a-job-that-stopped-experiment).
 
 It is one [loop](leanagent/loop.py), five tools and [a few lines of instructions](leanagent/instructions.txt).
 Four tools belong to the memory (`find`, `open`, `add`, `withdraw`) and the fifth is `draft`.
@@ -47,6 +47,30 @@ the token limit, so also set a spending limit with the provider.
 The assistant sees only memory entries that have no labels, until you allow more:
 `agent-memory desk/memory.db allow leanagent plan quotes`.
 
+## Keep a meeting's agenda (experiment)
+
+```sh
+leanagent desk init --files FOLDER
+leanagent desk meeting "Customer review" --until 2027-01-21T10:00
+leanagent desk watch --model claude:MODEL    # checks every 15 minutes until then; check does it once
+leanagent desk meeting                       # when it last checked, what is different, who owes what
+leanagent desk done NUMBER "It came."        # take something off the list yourself
+```
+
+- **The agenda is `desk/agenda.md`, and you can edit it.** Your lines stay word for word, and lines you take out
+  stay out: the program turns down any agenda that breaks this. Your lines are turned down in drafts and notes too,
+  if they are copied. Said in other words, they are not caught.
+- **The model is asked only when something is different:** a file, an item that falls due, or a fact the agenda
+  rests on. Otherwise a check is free.
+- If the folder can't be reached, you are told once, and `agenda.md` says when it was last checked. A folder that is
+  suddenly empty counts as that too. A check that breaks off goes on at the next one.
+- At the time you set it stops. For the next meeting, run `meeting` again: what is still owed carries over, your
+  lines don't, and the old agenda is kept as `agenda-DATE.md`.
+- One desk keeps one meeting's agenda and reads one folder, so another customer needs another desk.
+- If the news names somebody who owes something and the assistant leaves the item as it was, you are asked whether it
+  is still open. It goes by names, so news that names nobody is missed.
+- `python -m experiments.meeting_week` plays a made-up week with scripted replies, free.
+
 ## Read a folder (experiment)
 
 ```sh
@@ -59,8 +83,10 @@ leanagent desk init --files FOLDER       # two more tools: files (the names) and
 - Files are compared when a job starts or goes on, at each reply, and when you run `drafts` or `approve`.
   Only files that were read are compared. If the folder can't be reached, all of these stop and say so.
 - It reads plain text up to 50,000 characters: no PDF, Word or Excel, nothing hidden and no links.
-- **A file counts as a whole.** A change to any line holds every draft that lists the file, and a file that
-  was changed and changed back holds them too.
+- **Each paragraph, list item and table row counts by itself.** A draft waits when a part it lists changes. When
+  anything else in a file it was written from changes, `approve` shows you that first, since a new line can make an
+  old one wrong. Changed and changed back counts as a change.
+- The first read of a big folder is slow: 20 files of 100 lines took 11 seconds, and later checks under half a second.
 - Every version that was read or noticed is kept in full in the memory, and what was read also in `desk/jobs/`.
 
 ## Go on with a job that stopped (experiment)

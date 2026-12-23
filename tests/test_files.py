@@ -151,6 +151,7 @@ class Changing(FilesCase):
         self.assertIn("on hold", self.state(n))
 
     def test_a_file_that_is_gone_or_unreadable_holds_and_a_missing_folder_stops_everything(self):
+        (self.files / "other.txt").write_text("Something else.")
         n = self.quoted()
         self.files.rename(self.top / "away")
         for do in (lambda: self.desk.approve(n), lambda: list(self.desk.drafts()),

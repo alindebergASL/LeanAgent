@@ -42,7 +42,7 @@ class Outcome:
 
 
 def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000, files=None,
-         past=None, page=""):
+         past=None, page="", keeper=None):
     """Do one job.
 
     `model` starts a conversation (see models.py), `memory` is one job's session (see
@@ -51,15 +51,16 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     `files` is the folder it may read, if any (see files.py). `past` is what a job that stopped
     partway had done: for each reply (raw, tokens, results), with None for results that were never
     recorded, and `page` is the page it began with. The limits are for the whole job, so they count
-    what it used before.
+    what it used before. `keeper` looks after the agenda of a meeting, if any (see meeting.py).
     The rules reach the model from here, in every request. No tool can read or change them.
     """
     if steps < 1:
         raise ValueError("A job needs at least one step.")
     system = "\n\n".join([INSTRUCTIONS, "The owner's rules:\n" + (rules.strip() or "None yet."),
                           memory.instructions, *([files.INSTRUCTIONS] if files else []),
+                          *(keeper.instructions if keeper else []),
                           f"Today is {today}.", *([RESUMED] if past is not None else [])])
-    tools = [*memory.tools, DRAFT, *(files.TOOLS if files else [])]
+    tools = [*memory.tools, DRAFT, *(files.TOOLS if files else []), *(keeper.tools if keeper else [])]
     # A job that goes on is sent the page it began with, since its past replies were about that.
     page = memory.page(today) if past is None else memory.page_again(page)
     record("start" if past is None else "resume", model=model.name, system=system, tools=tools, job=job,
@@ -71,6 +72,11 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     def call(name, arguments):
         if not isinstance(arguments, dict):
             return "Not done. The arguments were not a JSON object."
+        if keeper and name in ("add", "draft", "agenda"):
+            try:
+                name, arguments = keeper.before(name, arguments)
+            except ValueError as error:
+                return f"Not done. {error}"
         text, replaces, uses = map(arguments.get, ("text", "replaces", "uses"))
         if name == "add" and (str(text).startswith(MARK) or _any_in(replaces, drafts)):
             return "Not done. That is a draft. Use draft to redo it, not add."

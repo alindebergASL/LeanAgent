@@ -4,8 +4,9 @@ import difflib
 import shlex
 import sqlite3
 import sys
+import time
 import unicodedata
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from .files import GONE, MARK as FILE, PART
 from .desk import Desk, Refused, ReviewFirst, still_said
@@ -20,11 +21,23 @@ def _parser():
     sub = commands.add_parser("init", help="make a new desk")
     sub.add_argument("--memory", choices=MEMORIES, default="agent")
     sub.add_argument("--files", metavar="FOLDER", help="a folder the assistant may read")
-    for name, what in (("work", "do one job; only this and resume use a model"),
+    sub = commands.add_parser("meeting", help="see how the meeting stands, or begin to watch for one")
+    sub.add_argument("what", nargs="?", help="what the meeting is, in your words")
+    sub.add_argument("--until", type=datetime.fromisoformat, metavar="2027-01-21T10:00",
+                     help="when to stop, by this computer's clock")
+    sub = commands.add_parser("done", help="take an item off the page of open items")
+    sub.add_argument("number", type=int)
+    sub.add_argument("what", help="what became of it")
+    for name, what in (("work", "do one job; only the commands with --model use a model"),
+                       ("check", "look at the folder once and bring the agenda up to date"),
+                       ("watch", "check again and again until the meeting's time"),
                        ("resume", "go on with a job that stopped partway; with no name, list them")):
         sub = commands.add_parser(name, help=what)
-        sub.add_argument("job", nargs="?" if name == "resume" else None)
-        sub.add_argument("--model", required=name == "work", help="claude:MODEL or openai:MODEL")
+        if name in ("work", "resume"):
+            sub.add_argument("job", nargs="?" if name == "resume" else None)
+        if name == "watch":
+            sub.add_argument("--every", type=float, default=15, metavar="MINUTES")
+        sub.add_argument("--model", required=name != "resume", help="claude:MODEL or openai:MODEL")
         sub.add_argument("--effort", help="how hard the model thinks, if it takes that setting")
         sub.add_argument("--steps", type=int, default=40, help="most requests to the model")
         sub.add_argument("--tokens", type=int, default=300_000,
@@ -159,6 +172,30 @@ def review(first, desk="DESK"):
         f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])
 
 
+def _watch(folder, model, every, **limits):
+    """Print only what the owner has not been told yet. Ends with the meeting's watch."""
+    told = None
+    while True:
+        desk = Desk(folder)
+        try:
+            report = desk.meeting.check(model, datetime.now(), **limits)
+            text, news, over = report.text, report.news, desk.meeting.state["over"]
+        except (Refused, ValueError, OSError, sqlite3.Error) as error:     # it may pass, so keep trying
+            text, over = f"This check could not be done. {error}", desk.meeting.state is None
+            news = text != told
+        finally:
+            desk.close()
+        if news:
+            print(f"{datetime.now():%A %H:%M}\n{_visible(text)}\n", flush=True)
+            told = text
+        if over:
+            return
+        # A last look just before the end, then the end itself.
+        end, soon = desk.meeting.until, datetime.now() + timedelta(minutes=every)
+        last = end - timedelta(minutes=1)
+        time.sleep(max(0, ((min(soon, last) if datetime.now() < last else end) - datetime.now()).total_seconds()))
+
+
 def _run(args):
     if args.command == "init":
         Desk.init(args.desk, args.memory, args.files).close()
@@ -169,14 +206,32 @@ def _run(args):
         case "resume" if args.job is None:
             for name, job, why in desk.unfinished():
                 print(f"{name} · {_visible(why)}\n" + "\n".join(_barred(job)))
-        case "work" | "resume":
+        case "meeting" if args.what is None:
+            if not desk.meeting.state:
+                sys.exit("There is no meeting yet. Begin one with: meeting WHAT --until TIME")
+            desk.meeting.fold()
+            print(_visible(desk.meeting.status(datetime.now())))
+        case "meeting":
+            if not args.until or args.until.tzinfo:
+                sys.exit("Say when to stop, by this computer's clock, such as --until 2027-01-21T10:00")
+            desk.meeting.begin(args.what, args.until, datetime.now())
+            print(f"Watching for {_visible(args.what)}. Nothing is checked until you run check or watch.")
+        case "done":
+            print(f"Saved as #{desk.settle(args.number, args.what)}. #{args.number} is off the page.")
+        case "work" | "resume" | "check" | "watch":
             if not args.model:
                 sys.exit("Name the model with --model, the one the job was begun with.")
             try:
                 model = choose(args.model, args.effort)
             except Exception as error:   # each provider raises its own kinds, such as no key
                 sys.exit(f"The model could not be used. {error}")
-            done = getattr(desk, args.command)(args.job, model, steps=args.steps, tokens=args.tokens)
+            limits = {"steps": args.steps, "tokens": args.tokens}
+            if args.command == "watch":
+                desk.close()
+                return _watch(args.desk, model, args.every, **limits)
+            if args.command == "check":
+                return print(_visible(desk.meeting.check(model, datetime.now(), **limits).text))
+            done = getattr(desk, args.command)(args.job, model, **limits)
             print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")

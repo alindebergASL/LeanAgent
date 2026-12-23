@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .files import WHO as FILES, Files, Folder
 from .loop import MARK, work
+from .meeting import Meeting
 from .memories import MEMORIES, Look, existing
 
 
@@ -103,6 +104,7 @@ class Desk:
         setting = self.folder / "files.txt"
         self.files = Files(Folder(setting.read_text(encoding="utf-8")),
                            self.memory.memory) if setting.exists() else None
+        self.meeting = Meeting(self)
 
     @classmethod
     def init(cls, folder, memory="agent", files=None):
@@ -133,14 +135,28 @@ class Desk:
     def close(self):
         self.memory.close()
 
-    def work(self, job, model, today=None, **limits):
+    @staticmethod
+    def new_name():
+        return f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}"
+
+    def work(self, job, model, today=None, name=None, **limits):
         """Have the model do one job. Without a rules file it does not start."""
         self._catch_up()
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
-        name = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}"
+        name = name or self.new_name()
         with self._record(name) as record:
-            return work(job, model, self.memory.session(name), self._drafts, rules,
-                        today or date.today().isoformat(), record, files=self.files, **limits)
+            session = self.memory.session(name)
+            return work(job, model, session, self._drafts, rules, today or date.today().isoformat(), record,
+                        files=self.files, keeper=self.meeting.keeper(name, session), **limits)
+
+    def ended(self, name):
+        """How a job ended. None if it has not, or if it never began."""
+        path = self.folder / "jobs" / f"{name}.jsonl"
+        if not path.exists():
+            return None
+        with open(path, "rb") as f:
+            events, _ = _events(f)
+        return events[-1].get("ended") if events else None
 
     def unfinished(self):
         """The jobs that stopped partway: (name, the job, why it stopped)."""
@@ -171,8 +187,10 @@ class Desk:
                     past.append((event["raw"], event["tokens"], None))
                 if event["event"] == "results":
                     past[-1] = (*past[-1][:2], event["results"])
-            return work(start["job"], model, self.memory.session(name), self._drafts, rules,
-                        today or date.today().isoformat(), record, files=self.files, past=past, page=start.get("page", ""), **limits)
+            session = self.memory.session(name)
+            return work(start["job"], model, session, self._drafts, rules, today or date.today().isoformat(),
+                        record, files=self.files, past=past, page=start.get("page", ""),
+                        keeper=self.meeting.keeper(name, session), **limits)
 
     @contextmanager
     def _record(self, name, again=False):
@@ -204,6 +222,7 @@ class Desk:
 
     def drafts(self):
         """Every draft, oldest first: (number, a Look at it)."""
+        self.meeting.fold()
         self._catch_up()
         for number in self._drafts:
             try:
@@ -215,6 +234,22 @@ class Desk:
                 look = replace(look, state=f"approved; now {look.state}", unlisted=tuple(
                     c for c in look.unlisted if [c.source, c.change] not in seen))
             yield number, look
+
+    def replace(self, number, text):
+        """Save the owner's version of a draft. It rests on what the draft rested on, no less."""
+        uses = [n for n in self.memory.look(number).rests_on if n not in self._drafts
+                and not self.memory.look(n).state.startswith("withdraw")]
+        new, answer = self.memory.session(self.new_name()).draft(MARK + text, number, uses)
+        if new is None:
+            raise Refused(f"Your version was not saved. {answer}")
+        self._drafts.add(new)
+        return new
+
+    def settle(self, number, what):
+        """For the owner: take an item off the page of open items, and say what became of it."""
+        if number not in [item.number for item in self.memory.items()]:
+            raise Refused(f"#{number} is not on the page of open items.")
+        return self.memory.memory.owner().add(what, [number]).number
 
     def look(self, number):
         """A Look at one draft, with the changes that the draft itself shows it has missed first."""
@@ -233,6 +268,7 @@ class Desk:
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
+        self.meeting.fold()
         self._catch_up()
         if number not in self._drafts:
             raise Refused(f"There is no draft #{number}.")

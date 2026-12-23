@@ -165,6 +165,7 @@ class _AgentMemorySession:
     def __init__(self, memory, session, items):
         self.memory = memory
         self.session, self._items, self._shown = session, items, {}
+        self.read = set()      # the numbers of what the model opened or saved in this job
 
     def page(self, today):
         text, shown = page.render(self._items(), today)
@@ -183,7 +184,7 @@ class _AgentMemorySession:
         it. An item counts as opened once the job writes something that lists it or names its person.
         Not before: then every draft would rest on the whole page."""
         for name, arguments in calls:
-            if name not in ("add", "draft") or not isinstance(arguments, dict):
+            if name not in ("add", "draft", "agenda") or not isinstance(arguments, dict):
                 continue
             text, uses = str(arguments.get("text")), arguments.get("uses")
             for number, item in list(self._shown.items()):
@@ -202,6 +203,7 @@ class _AgentMemorySession:
             except ValueError as error:
                 return f"Not done. {error}"
         answer = agent_memory.run(self.session, name, arguments)
+        self._took_in(name, answer)
         if name == "withdraw" and not answer.startswith("Not done"):
             self._shown.pop(int(arguments["number"]), None)
         return answer
@@ -231,11 +233,16 @@ class _AgentMemorySession:
         self._still_allowed({int(n) for _, answer in seen for n in re.findall(r"^#(\d+) · ", answer, re.M)})
         owner = self.memory.owner()
         for tool, answer in seen:
-            told = {"open": r"\A#(\d+) · ", "read": r"^#(\d+) · ",
-                    "add": r"\A(?:Saved|Already saved) as #(\d+)\."}.get(tool)
-            for n in re.findall(told, answer.split("\n\nAround it:\n")[0], re.M) if told else ():
-                if owner.open(int(n))[0].state not in ("withdrawn", "withdrawal"):
-                    self.session.open(int(n))
+            for n in self._took_in(tool, answer):
+                if owner.open(n)[0].state not in ("withdrawn", "withdrawal"):
+                    self.session.open(n)
+
+    def _took_in(self, tool, answer):
+        told = {"open": r"\A#(\d+) · ", "read": r"^#(\d+) · ",
+                "add": r"\A(?:Saved|Already saved) as #(\d+)\."}.get(tool)
+        found = re.findall(told, answer.split("\n\nAround it:\n")[0], re.M) if told else ()
+        self.read |= {int(n) for n in found}
+        return [int(n) for n in found]
 
     def _still_allowed(self, numbers):
         owner, probe = self.memory.owner(), self.memory.session(WHO)

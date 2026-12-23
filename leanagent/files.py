@@ -102,7 +102,14 @@ class Files:
         self.folder, self.memory = folder, memory
         self.known, self.parts, self.gone = {}, {}, {}
 
+    def names(self):
+        names = self.folder.names()
+        if not names and self.known:     # as when a drive is not connected
+            raise FileNotFoundError(f"The folder with your files is suddenly empty: {self.folder.path}")
+        return names
+
     def now(self, name):
+        """The file as it is, or in place of its words why it can't be read."""
         try:
             return self.folder.text(name)
         except ValueError as why:    # that is a change too, and has to hold what rests on it
@@ -129,8 +136,8 @@ class Files:
 
     def refresh(self):
         """Save a new version of every file that was read before and is different now."""
-        self.folder.names()          # raises if the folder itself is gone: that says nothing about the files
         self._load()
+        self.names()                 # raises if the folder itself is gone: that says nothing about the files
         if any([self._update(name, self.now(name)) for name in list(self.known)]):
             self._load()
 
@@ -174,7 +181,7 @@ class Files:
 
     def run(self, name, arguments, open_entry):
         if name == "files" and arguments == {}:
-            names = self.folder.names()
+            names = self.names()
             more = f"\nand {len(names) - SHOWN} more." if len(names) > SHOWN else ""
             return ("\n".join("| " + n for n in names[:SHOWN]) or "There are no files.") + more
         match arguments:
