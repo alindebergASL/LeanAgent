@@ -75,16 +75,19 @@ python3 RESULTS/model take SEAT NAME      # SEAT is person, assistant or judge
 It prints everything the model would be sent, and how to reply. A fresh Claude Code subagent can
 stand in this way. Give each one this and nothing more, with the seat and a name of its own:
 
-> You are standing in for a language model in a test with made-up data. Run this command:
-> `python3 RESULTS/model take SEAT NAME`. Its output tells you everything else. Do what it says, run
-> no other command, read no files and use no other tool. When it says the conversation is over or
-> that there is no work, stop and reply with the one word it asks for.
+> You are standing in for a language model in a test with made-up data. Run this command, with a
+> timeout of 600000 ms: `python3 RESULTS/model take SEAT NAME`. If it is cut off or prints nothing,
+> run it again. Its output tells you everything else. Do what it says, run no other command, read no
+> files and use no other tool. When it says the conversation is over or that there is no work, stop
+> and reply with the one word it asks for.
 
 One stand-in answers one conversation: one day of a person, one job of the assistant, or one day's
 questions for a judge. So a day needs one stand-in for the person and one for each request the
-person may make. Every wait has a limit: no command keeps a stand-in waiting for more than a minute
-and a half, a seat nobody fills fails its job after ten minutes, a stand-in with nothing to do is
-sent home, and `--minutes` ends the whole run.
+person may make. A stand-in that only waits still costs a turn each time it asks again, so start no
+more of them than the day can use. Every wait has a limit: no command waits longer than nine
+minutes, a seat nobody fills fails its job after ten, a stand-in with nothing to do is sent home,
+and `--minutes` ends the whole run. A stand-in whose command was cut off can ask again and is given
+the same message.
 
 A stand-in is not quite a model behind an API: it is an agent with instructions of its own, asked
 to set them aside. Label the results with what it really was.

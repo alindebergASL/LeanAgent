@@ -19,11 +19,12 @@ from pathlib import Path
 
 from leanagent.models import Call, Reply
 
-# No command keeps a worker waiting for longer than this, so that it answers within the two minutes
-# that a shell tool commonly allows a command. A worker that is cut off can pick up where it was.
-TAKE_WAIT = 90       # seconds one `take` waits for work before it says "nothing yet"
-TAKES = 30           # how often one worker may ask again before it is sent home
-REPLY_WAIT = 90      # seconds one `reply` or `wait` waits for the next message
+# A worker is asked to allow each command ten minutes, and a command waits for less than that. Each
+# time a worker has to ask again costs it a whole turn, so long waits are cheap and short ones are
+# not. A worker whose command was cut off sooner can ask again and is given the same message.
+TAKE_WAIT = 500      # seconds one `take` waits for work before it says "nothing yet"
+TAKES = 6            # how often one worker may ask again before it is sent home
+REPLY_WAIT = 500     # seconds one `reply` or `wait` waits for the next message
 UNTAKEN = 600        # a request that nobody picks up in this time fails
 UNANSWERED = 1500    # so does one that was picked up and not answered
 LINGER = 20          # after a reply with no calls: how long the worker waits for more
@@ -44,8 +45,9 @@ EOF
   results come back together, so a call cannot use the result of another call in the same reply.
 - "say" is what you say alongside. A reply with no calls is your last word, and ends the conversation.
 - A last word may also be sent as plain text:  python3 {client} say {ticket} <<'EOF' ... EOF
-- Every command answers within two minutes. If its output tells you to wait, run the command it names.
-  If a command is cut off or prints nothing, run:  python3 {client} wait {ticket}
+- Give every command a timeout of 600000 ms, because an answer can take minutes. If its output tells you
+  to wait, run the command it names. If a command is cut off or prints nothing, run:
+  python3 {client} wait {ticket}
 Run no other commands, read no files, and use none of your other tools.
 """
 
@@ -144,7 +146,8 @@ class Switchboard:
                 if self._late() or worker["takes"] >= TAKES:
                     self._note("sent home", "", worker=me)
                     return "There is no work for you. Stop now, and say only: no work."
-                return f"Nothing yet. Run the same command again (try {worker['takes']} of {TAKES})."
+                return ("Nothing yet. Run the same command again, with a timeout of 600000 ms"
+                        f" (try {worker['takes']} of {TAKES}).")
             ticket = found[0]
             t = self.tickets[ticket]
             t["worker"], worker["ticket"] = me, ticket
