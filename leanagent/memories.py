@@ -9,6 +9,9 @@ A memory has:
                     the model wrote them all before it saw any of the answers. All of it is
                     saved when the block ends, or none of it if the block raises. It raises
                     loop.NotSaved if it could not start.
+                    `page(today)` is the page of open items as text, or "" without one, and
+                    `rely(calls)` is told of the calls of a reply before they are carried out.
+  page(today)       for the owner: the same page, as text.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
                     this mark, oldest first, but not what was since withdrawn.
@@ -31,6 +34,7 @@ from datetime import datetime, timezone
 
 import agent_memory
 
+from . import page
 from .loop import NotSaved
 
 WHO = "leanagent"
@@ -70,7 +74,22 @@ class AgentMemory:
             self.memory.owner().allow(WHO)
 
     def session(self, job):
-        return _AgentMemorySession(self.memory.session(WHO, job))
+        return _AgentMemorySession(self.memory.session(WHO, job), self.items)
+
+    def items(self):
+        """What belongs on the page. An entry with a limit never does: whatever is on the page is
+        in front of every job, and a job that saw it would pass its limit on to all it writes."""
+        owner, found = self.memory.owner(), []
+        for card in owner.find(page.MARK, count=1_000_000_000):
+            if card.state in ("current", "on hold") and card.text.startswith(page.MARK[:len(card.text) - 1]):
+                entry, _ = owner.open(card.number)
+                item = page.read(entry.number, entry.text, entry.state == "on hold")
+                if item and not entry.labels:
+                    found.append(item)
+        return found
+
+    def page(self, today):
+        return page.render(self.items(), today)[0]
 
     def tell(self, text):
         return self.memory.owner().add(text).number
@@ -138,12 +157,62 @@ class _AgentMemorySession:
                 "type": "array", "items": {"type": "integer"},
                 "description": "The numbers of all entries this text is based on, or [] for none. "
                                "Leave it out if you are not sure."}
+            tool["input_schema"]["properties"]["page"] = page.FIELD
 
-    def __init__(self, session):
-        self.session = session
+    def __init__(self, session, items):
+        self.session, self._items, self._shown = session, items, {}
+
+    def page(self, today):
+        text, shown = page.render(self._items(), today)
+        self._shown = {item.number: item for item in shown}
+        return text
+
+    def rely(self, calls):
+        """The job has read the page without opening anything, so nothing would record what rests on
+        it. An item counts as opened once the job writes something that lists it or names its person.
+        Not before: then every draft would rest on the whole page."""
+        for name, arguments in calls:
+            if name not in ("add", "draft") or not isinstance(arguments, dict):
+                continue
+            text, uses = str(arguments.get("text")), arguments.get("uses")
+            for number, item in list(self._shown.items()):
+                if page.mentioned(item, text) or isinstance(uses, list) and number in uses:
+                    del self._shown[number]
+                    try:
+                        self.session.open(number)
+                    except agent_memory.NotFound:
+                        raise NotSaved(f"Nothing in this reply was saved or read. #{number} was on the page "
+                                       "and has been withdrawn since, so check this against that.") from None
 
     def run(self, name, arguments):
-        return agent_memory.run(self.session, name, arguments)
+        if name == "add" and isinstance(arguments, dict):
+            try:
+                arguments = self._placed(arguments)
+            except ValueError as error:
+                return f"Not done. {error}"
+        answer = agent_memory.run(self.session, name, arguments)
+        if name == "withdraw" and not answer.startswith("Not done"):
+            self._shown.pop(int(arguments["number"]), None)
+        return answer
+
+    def _placed(self, arguments):
+        """The arguments of an add, with the heading for the page put before the text."""
+        place, arguments = arguments.get("page"), {k: v for k, v in arguments.items() if k != "page"}
+        text, replaces = arguments.get("text"), arguments.get("replaces")
+        if place is None:
+            on_page = {item.number for item in self._items()}
+            if isinstance(replaces, list) and on_page & {n for n in replaces if type(n) is int}:
+                raise ValueError("That replaces something on the page. Say in `page` how it stands now, "
+                                 "or give kind off if it is finished.")
+            if str(text).startswith(page.MARK + " ·"):
+                raise ValueError("Leave the heading out of the text and use `page`.")
+            return arguments
+        if not isinstance(place, dict) or place.keys() - {"kind", "who", "due"}:
+            raise ValueError("`page` takes a kind, and who and due if there are any.")
+        if place.get("kind") != page.OFF and isinstance(text, str) and text.strip():
+            arguments["text"] = page.heading(place.get("kind"), place.get("who", ""),
+                                             place.get("due", "")) + "\n" + text
+        return arguments
 
     @contextmanager
     def reply(self):
@@ -240,6 +309,12 @@ class PlainLog:
 
     def reply(self):
         return nullcontext()
+
+    def page(self, today):
+        return ""
+
+    def rely(self, calls):
+        pass
 
     def draft(self, text, replaces=None, uses=None):
         if not text.strip():

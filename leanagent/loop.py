@@ -50,6 +50,9 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     system = "\n\n".join([INSTRUCTIONS, "The owner's rules:\n" + (rules.strip() or "None yet."),
                           memory.instructions, f"Today is {today}."])
     tools = [*memory.tools, DRAFT]
+    # With the job and not with the rules: a model wrote what is on it.
+    page = memory.page(today)
+    job = f"{page}\n\nThe job:\n{job}" if page else job
     record("start", model=model.name, system=system, tools=tools, job=job)
     conversation, saved, used = model.start(system, tools), [], 0
 
@@ -92,6 +95,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         # Every call gets an answer, even at a limit, so that nothing asked for is lost.
         fresh, results = [], [(c.id, "") for c in reply.calls]
         try:
+            memory.rely([(c.name, c.arguments) for c in reply.calls])
             with memory.reply():
                 results = [(c.id, call(c.name, c.arguments)) for c in reply.calls]
                 # Half a correction would bring back a fact that is wrong, and free drafts with it.

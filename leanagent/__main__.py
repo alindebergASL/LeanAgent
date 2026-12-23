@@ -4,6 +4,7 @@ import shlex
 import sqlite3
 import sys
 import unicodedata
+from datetime import date
 
 from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
@@ -24,6 +25,7 @@ def _parser():
     sub.add_argument("--tokens", type=int, default=300_000,
                      help="ask the model nothing more once this many are used")
     commands.add_parser("drafts", help="read every draft and see whether it still stands")
+    commands.add_parser("page", help="read the page of open items that the assistant always sees")
     sub = commands.add_parser("approve", help="approve one draft")
     sub.add_argument("number", type=int)
     sub.add_argument("--unchanged", metavar="CODE",
@@ -149,6 +151,8 @@ def _run(args):
                 sys.exit(f"The job did not finish. It {_visible(done.ended)}.")
         case "drafts":
             print(listing(desk.drafts()))
+        case "page":
+            print(_visible(desk.memory.page(date.today().isoformat()) or "Nothing is on the page."))
         case "approve":
             try:
                 path = desk.approve(args.number, args.unchanged)
