@@ -2,6 +2,7 @@
 import json
 import re
 import secrets
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 from leanagent.desk import Desk
@@ -44,8 +45,19 @@ class _Session:
             self.watched.saved.append(int(saved[1]))
         return answer
 
+    @contextmanager
     def reply(self):
-        return self.session.reply()
+        w = self.watched
+        calls, saved, redoes = len(w.calls), len(w.saved), dict(w.redoes)
+        try:
+            with self.session.reply():
+                yield
+        except BaseException:     # then the memory kept nothing of it
+            del w.saved[saved:]
+            w.redoes = redoes
+            for call in w.calls[calls:]:
+                call[2] = f"Undone. {call[2]}"
+            raise
 
     def draft(self, text, replaces=None, uses=None):
         if self.watched.cut_off:

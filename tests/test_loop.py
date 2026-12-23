@@ -9,6 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import agent_memory
+
 from leanagent import Desk, Refused, ReviewFirst
 from leanagent.__main__ import approved, listing, main, review
 from leanagent.desk import Drafts
@@ -201,6 +203,48 @@ class Loop(DeskCase):
         self.assertEqual(self.desk.work("Write.", model).ended, "done")
         self.assertEqual(model.results, ["Not done. Memory is busy. Try again."])
 
+    def quote_on_hold(self):
+        """A quote at 4 after a correction to 5: the numbers of the 4, the 5 and the quote."""
+        number = lambda model: int(re.search(r"#(\d+)", model.results[-1])[1])
+        self.desk.work("Note.", four := Scripted([("add", {"text": "Freight is 4"})], "Done."))
+        four = number(four)
+        [quote] = self.desk.work("Quote.", Scripted(
+            [("open", {"number": four})], [("draft", {"text": "Quote at 4", "uses": [four]})], "Done.")).drafts
+        self.desk.work("Correct.", five := Scripted(
+            [("add", {"text": "Freight is 5", "replaces": [four]})], "Done."))
+        return four, number(five), quote
+
+    def test_half_a_correction_saves_nothing_and_frees_no_draft(self):
+        four, five, quote = self.quote_on_hold()
+        calls = [("draft", {"text": "Workshop", "uses": []}), ("withdraw", {"number": five}),
+                 ("add", {"text": "Freight is 6", "replaces": [five]})]
+        for order in (calls, calls[::-1]):
+            model = Scripted(order, "Done.")
+            outcome = self.desk.work("Correct.", model)
+            if order is calls:      # the 5 is gone by then, so it cannot be replaced
+                self.assertEqual(outcome.drafts, ())
+                self.assertTrue(all(r.startswith("Not done. Nothing") for r in model.results))
+                self.assertIn("There is no entry", model.results[2])
+                self.assertEqual([n for n, _ in self.desk.drafts()], [quote])
+            self.assertTrue(dict(self.desk.drafts())[quote].state.startswith("on hold"))
+
+    def test_a_job_stopped_inside_a_reply_leaves_nothing_of_it(self):
+        four, five, quote = self.quote_on_hold()
+        run = agent_memory.Session.add
+        with patch("agent_memory.Session.add", side_effect=lambda *a, **k: self.stop(run, *a, **k),
+                   autospec=True), self.assertRaises(KeyboardInterrupt):
+            self.desk.work("Correct.", Scripted(
+                [("draft", {"text": "Workshop", "uses": []}), ("withdraw", {"number": five}),
+                 ("add", {"text": "Freight is 6", "replaces": [four]})], "Done."))
+        self.assertEqual([n for n, _ in self.desk.drafts()], [quote])
+        self.assertTrue(dict(self.desk.drafts())[quote].state.startswith("on hold"))
+
+    @staticmethod
+    def stop(run, session, text, *rest, **named):
+        if text == "Freight is 6":
+            raise KeyboardInterrupt
+        return run(session, text, *rest, **named)
+
 
 class Approval(DeskCase):
     def test_approving_copies_exactly_what_was_read_and_only_once(self):
@@ -354,15 +398,16 @@ class Approval(DeskCase):
         self.desk.memory.memory.owner().add("The freight fee is 5", replaces=[fee])
         self.stopped(quote)
 
-    def test_one_correction_of_two_facts_shows_both(self):
+    def test_one_correction_of_two_facts_is_one_change(self):
         owner = self.desk.memory.memory.owner()
         room, time = owner.add("The room is A").number, owner.add("The time is 9:00").number
-        for n, (texts, uses) in enumerate(((("Meet soon", "Come along"), []), (("In A at 9:00",), [room, time]))):
+        for texts, uses in ((("Meet soon", "Come along"), []), (("In A at 9:00",), [room, time])):
             self.desk.work("Write.", Scripted([("open", {"number": room}), ("open", {"number": time})],
                                               [("draft", {"text": t, "uses": uses}) for t in texts], "Done."))
         owner.add("Room B at 10:00", replaces=[room, time])
-        shown = listing(self.desk.drafts())
-        self.assertEqual(shown.count("Change 1 · for"), 1)
+        self.assertIn("Before:\n| The room is A\nBefore:\n| The time is 9:00\nNow:\n| Room B at 10:00",
+                      shown := listing(self.desk.drafts()))
+        self.assertEqual((shown.count("Change 1 · for"), shown.count("| Room B at 10:00")), (1, 1))
         self.assertNotIn("Change 2", shown)
 
     def test_a_correction_taken_back_shows_what_stands_again(self):

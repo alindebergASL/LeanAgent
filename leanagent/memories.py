@@ -6,7 +6,9 @@ A memory has:
                     draft gives back (number, answer), or (None, answer) if nothing was
                     saved. `uses` lists the entries it relies on, or is None if the model
                     did not say. The calls of one reply run in a `with reply():` block, since
-                    the model wrote them all before it saw any of the answers.
+                    the model wrote them all before it saw any of the answers. All of it is
+                    saved when the block ends, or none of it if the block raises. It raises
+                    loop.NotSaved if it could not start.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
                     this mark, oldest first, but not what was since withdrawn.
@@ -29,7 +31,7 @@ from datetime import datetime, timezone
 
 import agent_memory
 
-from .loop import MARK
+from .loop import MARK, NotSaved
 
 WHO = "leanagent"
 
@@ -163,8 +165,15 @@ class _AgentMemorySession:
     def run(self, name, arguments):
         return agent_memory.run(self.session, name, arguments)
 
+    @contextmanager
     def reply(self):
-        return self.session.reply()
+        try:
+            with self.session.reply():
+                yield
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            raise NotSaved("Memory is busy. Try again.") from error
 
     def draft(self, text, replaces=None, uses=None):
         try:

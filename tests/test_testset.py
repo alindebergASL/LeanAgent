@@ -244,6 +244,24 @@ class Checks(Case):
         wrong = [(c["job"], c["about"]) for c in record["checks"] if c.get("ok") is False]
         return wrong, list(to_read(folder).values())
 
+    def test_what_a_reply_did_not_save_is_not_scored(self):
+        [story] = [s for s in STORIES if s.name == "returns-exception"]
+
+        class Half(Player):
+            def _plan(self):
+                yield from super()._plan()
+                yield [("add", {"text": "Something to take back."})]
+                mine = int(re.search(r"#(\d+)", self.results[0])[1])
+                yield [("add", {"text": "Never saved."}), ("draft", {"text": "Never saved.", "uses": []}),
+                       ("withdraw", {"number": mine}), ("add", {"text": ""})]
+        with redirect_stdout(io.StringIO()):
+            run(self.folder, Half((story,), "careful"), ["agent"], (story,), 1, 10**9)
+        [record] = load(self.folder)
+        for job in record["jobs"]:
+            self.assertIn("Something to take back.", job["notes"])
+            self.assertNotIn("Never saved.", [*job["notes"], *job["drafts"]])
+            self.assertEqual([a.startswith("Undone. ") for *_, a in job["calls"]][-3:], [True] * 3)
+
     def assert_all_shown(self, record):
         """Every draft the owner could approve after a job is put to a reader of that job, if the
         job wrote it or brought it back."""
