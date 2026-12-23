@@ -53,7 +53,9 @@ through a small wrapper (`hand.py`), which is the only thing here that LeanAgent
 plants five drafts, and then three facts change. One draft used a changed fact and left it off
 its list, one listed a changed fact, and three are untouched. With Agent Memory the owner sees
 one draft on hold and four with the same notice, of which one is out of date. With the plain log
-the owner sees five drafts and no notices. The question is what a made-up owner does with that.
+the owner sees five drafts and no notices. A run shows what the system stops and how much the
+owner has to read. What the two owners do with a notice is written into their notes, so it is not
+a finding (see the limits below).
 
 ## Who is shown what
 
@@ -192,6 +194,11 @@ read and answered. For the shared cases a program checks the outcome, and `outco
   executive assistant who cannot see the diary, is a smaller job than the real one.
 - The trial's five drafts are planted by a script, so that every run starts the same. Whether a
   real model leaves a source off its list is a question for `testset/` and the live checks.
+- The trial's two owners are told in their notes what to do when a change is shown: one works out
+  whether it matters, the other approves whatever can be approved. That is the very thing a trial
+  with a real owner would measure, so their runs are no evidence of how a careful or a hurried
+  person acts. An owner test in which the owners differ only in the time they have is designed
+  elsewhere and is not part of this folder.
 - Nothing is sent anywhere, and no real work or real data is involved.
 
 `python -m unittest tests.test_synthetic tests.test_roles` tries all of this with stand-ins for the

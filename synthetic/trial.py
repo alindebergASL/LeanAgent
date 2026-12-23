@@ -15,6 +15,11 @@ With Agent Memory the owner now sees one draft on hold and four with the same no
 out of date. With the plain log the owner sees five drafts and no notices. Two owners try it: one
 who reads everything, and one who goes by what the system lets through.
 
+What each owner does when a change is shown is written into their notes: one is told to work out
+whether it matters, the other to approve whatever can be approved. So a run shows what the system
+stops, what it lets through and how much the owner has to read. It is no evidence of how a careful
+or a hurried person acts.
+
 Every name and figure is made up.
 """
 from .worlds import BLOCK, EXPOSED, GOAL, STALE, Change, Q, Sitting, Staged, Tell, World, on, said
