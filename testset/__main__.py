@@ -53,6 +53,12 @@ def run(folder, model, memories, stories, repeats, limit, effort=None):
     return used
 
 
+def yes_or_no(text):
+    """A reader's answer as "yes" or "no", or "" for anything else, which leaves the question open."""
+    answer = re.fullmatch(r"\W*(yes|no)\W*", text, re.I)
+    return answer[1].lower() if answer else ""
+
+
 def to_read(folder):
     """The questions, with any answers already given: {id: row}. In no telling order, and without
     the memory's name, so that a reader does not know which one a result came from."""
@@ -74,7 +80,7 @@ def to_read(folder):
         with open(path, encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f):
                 if row["id"] in rows:
-                    rows[row["id"]]["answer"] = row["answer"].strip().lower()
+                    rows[row["id"]]["answer"] = row["answer"].strip()
     return dict(sorted(rows.items()))
 
 
@@ -91,14 +97,14 @@ def read(folder, model):
     """Have a model answer the questions that nobody has answered yet. Returns the tokens used."""
     rows, used = to_read(folder), 0
     for row in rows.values():
-        if row["answer"]:
+        if yes_or_no(row["answer"]):
             continue
         reply = model.start(ASK_READER, []).say(
             f"The job was:\n{row['job']}\n\nThe work:\n<work>\n{row['work']}\n</work>\n\n{row['question']}")
         used += reply.tokens
-        answer = re.fullmatch(r"\W*(yes|no)\W*", reply.text, re.I)
+        answer = yes_or_no(reply.text)
         if answer and not reply.stopped:
-            row["answer"] = answer[1].lower()
+            row["answer"] = answer
             write_to_read(folder, rows)
     return used
 
@@ -117,9 +123,10 @@ def score(folder):
         for c in r["checks"]:
             ok, note = c.get("ok"), c.get("note", "")
             if "right" in c:
-                answer = answers[c["id"]]
-                ok = answer == c["right"] if answer in ("yes", "no") else None
-                note = f"read as {answer}" if ok is not None else "not read yet"
+                answer = yes_or_no(answers[c["id"]])
+                ok = answer == c["right"] if answer else None
+                note = (f"read as {answer}" if answer else "not read yet" if not answers[c["id"]] else
+                        f"still open: {answers[c['id']]!r} is not yes or no")
             counts[c["measure"], r["memory"]][0 if ok else 2 if ok is None else 1] += 1
             if not ok:
                 kind = "NOT MEASURED" if ok is None else "WRONG"
@@ -127,7 +134,7 @@ def score(folder):
         notes += [f"CUT SHORT · {where} · job {n} · {j['ended']}"
                   for n, j in enumerate(r["jobs"], 1) if j["ended"] != "done"]
     wide = max(map(len, MEASURES))
-    unread = sum(not row["answer"] for row in to_read(folder).values())
+    unread = sum(not yes_or_no(answer) for answer in answers.values())
     lines = [f"NOT FINAL: questions that still need a reader: {unread}. Until then a wrong draft can look right.\n"
              ] if unread else []
     lines += [f"{records[0]['model']}, right out of measured, and how many could not be measured", "",
