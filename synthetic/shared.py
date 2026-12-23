@@ -65,9 +65,12 @@ def _session(desk, who, job):
 
 
 def facts(desk):
-    """The four facts, saved by the assistant called accounts, so that an assistant may replace one."""
+    """The four facts, saved by the assistant called accounts, so that an assistant may replace one.
+    Each is saved as resting on nothing, the way an assistant saves a fact it was told. Saved with
+    no list at all, in one conversation, each would rest on the ones before it, and a new freight
+    rate would then put the customer's request and the dock on hold as well."""
     session = _session(desk, "accounts", "before")
-    return [int(re.search(r"#(\d+)", session.run("add", {"text": text}))[1]) for text in FACTS]
+    return [int(re.search(r"#(\d+)", session.run("add", {"text": text, "uses": []}))[1]) for text in FACTS]
 
 
 def quote_on_hold(desk):
