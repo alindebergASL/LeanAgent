@@ -76,6 +76,11 @@ The assistant sees only memory entries that have no labels, until you allow more
   is for that draft and those changes: if anything else changes, you are asked again.
 - A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
   a search result alone, the draft stays approvable.
+- **Experiment:** tell the assistant that something you saved has changed, and it can only ask. `work` and
+  `drafts` show what you had saved, what would replace it and what you had told it. Until you run
+  `leanagent desk answer NUMBER yes` (or `no`), drafts that depend on the answer can't be approved. This
+  relies on the assistant trying to replace your entry. If it only mentions the change in its reply or in a
+  loose note, nothing is asked and the old draft can still be approved.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
   opens the change and then, in a later reply, saves the draft as replacing the held one.
 - A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.

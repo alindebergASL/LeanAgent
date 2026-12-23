@@ -26,6 +26,15 @@ class ReviewFirst(Refused):
                          " has changed. Look at the change first.")
 
 
+class AnswerFirst(Refused):
+    """The assistant asked whether a fact changed, and the draft stands or falls with the answer."""
+
+    def __init__(self, number, look):
+        self.number, self.look = number, look
+        super().__init__(f"Not approved yet. Whether #{number} still stands depends on"
+                         f" question #{look.asked[0].number}. Answer that first.")
+
+
 FIGURE = re.compile(r"\d+(?:[.,:/-]\d+)*")
 
 
@@ -159,6 +168,25 @@ class Desk:
         return replace(look, text=text, unlisted=tuple(sorted(
             look.unlisted, key=lambda c: not still_said(text, c))))
 
+    def questions(self):
+        """The changes to your own entries that the assistant asks you to confirm, each with
+        what you had told it in that job."""
+        return [(q, self._told(q.job)) for q in self.memory.questions()]
+
+    def _told(self, job):
+        try:
+            with open(self.folder / "jobs" / f"{job}.jsonl", encoding="utf-8") as f:
+                return json.loads(f.readline())["job"]
+        except (OSError, ValueError, KeyError):
+            return ""
+
+    def answer(self, number, yes, text=None):
+        """Settle a question. Yes makes the new words yours, or your own `text` instead."""
+        try:
+            return self.memory.answer(number, yes, text)
+        except (LookupError, PermissionError) as error:
+            raise Refused(str(error)) from error
+
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"
 
@@ -177,6 +205,8 @@ class Desk:
             raise Refused(f"#{number} is already approved.")
         try:
             look = self.look(number)
+            if look.asked:
+                raise AnswerFirst(number, look)
             with self.memory.release(number, look) as text:
                 if look.unlisted and reviewed != (code := _code(number, look.unlisted)):
                     raise ReviewFirst(number, look, code)

@@ -5,7 +5,7 @@ import sqlite3
 import sys
 import unicodedata
 
-from .desk import Desk, Refused, ReviewFirst, still_said
+from .desk import AnswerFirst, Desk, Refused, ReviewFirst, figures, still_said
 from .memories import MEMORIES
 from .models import choose
 
@@ -28,6 +28,10 @@ def _parser():
     sub.add_argument("number", type=int)
     sub.add_argument("--unchanged", metavar="CODE",
                      help="approve it as it is, after reading the changes that came with this code")
+    sub = commands.add_parser("answer", help="say whether one of your entries changed, as asked")
+    sub.add_argument("number", type=int)
+    sub.add_argument("answer", choices=("yes", "no"))
+    sub.add_argument("--text", help="with yes: your own wording, in place of the assistant's")
     return parser
 
 
@@ -46,6 +50,8 @@ def _head(number, look):
     gone_out = look.state.startswith("approved")
     alarm = (", but SOMETHING CHANGED" if gone_out else ", but CHECK IT FIRST") if look.unlisted else ""
     head = [f"#{number}", look.state + alarm]
+    if look.asked:
+        head.append(f"WAITS FOR YOUR ANSWER to {', '.join(f'question #{q.number}' for q in look.asked)}")
     if look.labels:
         head.append(f"LIMITED TO {', '.join(look.labels)}")
     if look.rests_on:
@@ -89,6 +95,22 @@ def _together(changes):
     for c in changes:
         first.setdefault(c.change, []).append(c)
     return [c for group in first.values() for c in group]
+
+
+def asking(questions, desk="DESK"):
+    """The open questions, with what the owner needs to see that the assistant took them right."""
+    parts, desk = [], shlex.quote(str(desk))
+    for q, told in questions:
+        lines = [f"QUESTION #{q.number}: did this change?", "You had saved:"]
+        for was in q.was:
+            lines += _barred(was.text)
+        lines += ["It would now say:", *_barred(q.text), "Because you told the assistant:", *_barred(told)]
+        if strange := figures(q.text) - figures(told).union(*(figures(w.text) for w in q.was)):
+            lines.append(f"CHECK: you did not write {', '.join(sorted(strange))}.")
+        lines += [f"It changed: leanagent {desk} answer {q.number} yes   (or: yes --text \"your own words\")",
+                  f"It did not: leanagent {desk} answer {q.number} no"]
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
 
 
 def listing(drafts):
@@ -145,13 +167,26 @@ def _run(args):
             print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")
+            if asked := asking(desk.questions(), args.desk):
+                print(f"\n{asked}")
             if done.ended != "done":
                 sys.exit(f"The job did not finish. It {_visible(done.ended)}.")
         case "drafts":
-            print(listing(desk.drafts()))
+            print("\n\n".join(filter(None, [asking(desk.questions(), args.desk), listing(desk.drafts())])))
+        case "answer":
+            if args.text is not None and args.answer == "no":
+                sys.exit("--text goes with yes.")
+            new = desk.answer(args.number, args.answer == "yes", args.text)
+            print(f"Saved as your entry #{new}." if new else "Nothing changed.")
+            held = [f"#{n}" for n, look in desk.drafts() if "on hold" in look.state]
+            print(f"To be done again: {', '.join(held) or 'nothing'}.")
         case "approve":
             try:
                 path = desk.approve(args.number, args.unchanged)
+            except AnswerFirst as first:
+                asked = {q.number for q in first.look.asked}
+                print(f"{first}\n\n" + asking([x for x in desk.questions() if x[0].number in asked], args.desk))
+                sys.exit(3)
             except ReviewFirst as first:
                 print(review(first, args.desk))
                 sys.exit(3)
