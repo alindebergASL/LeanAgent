@@ -33,7 +33,8 @@ agent-memory desk/memory.db add "Plan for Acme: 10 units in 2 shipments"
 pip install -e '.[claude]'               # or '.[openai]', with that provider's key set
 leanagent desk work "Ask the haulier for the trucks Acme needs" --model claude:MODEL
 leanagent desk drafts                    # read them; see which still stand, and what they rest on
-leanagent desk approve 1234567           # copies it to desk/approved/, and sends nothing
+leanagent desk approve 1234567           # copies it to desk/approved/, and sends nothing;
+                                         # stops first if something it may rest on has changed
 ```
 
 `work` is the only command that costs money. It stops after 40 requests, or makes no new request
@@ -69,8 +70,10 @@ The assistant sees only memory entries that have no labels, until you allow more
 - The conversation only grows. A very long job will hit a limit rather than tidy up after itself.
 - A job can't be paused and resumed. Its drafts and notes are kept, so start another job from those.
 - The assistant lists the entries a draft or note is based on, and a change to one of those puts it on hold.
-  If it leaves one out that it had read, `drafts` and `approve` tell you that it changed but do not stop. If it gives no list,
-  everything it opened or saved in that job counts, so unrelated drafts are held too.
+  If it gives no list, everything it opened or saved in that job counts, so unrelated drafts are held too.
+- If it had read something that has since changed and did not list it, `approve` shows you the old and new
+  words and approves nothing. You can still approve the draft as it is, with the code it prints. The code
+  is for that draft and those changes: if anything else changes, you are asked again.
 - A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
   a search result alone, the draft stays approvable.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant

@@ -1,10 +1,11 @@
 """The owner's command line."""
 import argparse
+import shlex
 import sqlite3
 import sys
 import unicodedata
 
-from .desk import Desk, Refused, still_said
+from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
 from .models import choose
 
@@ -23,7 +24,10 @@ def _parser():
     sub.add_argument("--tokens", type=int, default=300_000,
                      help="ask the model nothing more once this many are used")
     commands.add_parser("drafts", help="read every draft and see whether it still stands")
-    commands.add_parser("approve", help="approve one draft").add_argument("number", type=int)
+    sub = commands.add_parser("approve", help="approve one draft")
+    sub.add_argument("number", type=int)
+    sub.add_argument("--unchanged", metavar="CODE",
+                     help="approve it as it is, after reading the changes that came with this code")
     return parser
 
 
@@ -108,15 +112,17 @@ def listing(drafts):
     return "\n\n".join(parts)
 
 
-def approved(number, path, look):
-    """What `approve` prints when it is done. A warning comes first."""
-    lines = []
-    if look.unlisted:
-        lines = [f"WARNING. Draft #{number} may be out of date.", *_still(look, look.unlisted), "",
-                 "The assistant had read this before it wrote the draft, and it has changed since. It is not on"
-                 " the draft's list of sources, so check whether the draft depends on it.",
-                 *_changes(_together(look.unlisted)), ""]
-    return "\n".join([*lines, f"Approved: {path}. Nothing was sent."])
+def review(first, desk="DESK"):
+    """What `approve` prints when it stops for a ReviewFirst."""
+    look, desk = first.look, shlex.quote(str(desk))
+    return "\n".join([
+        f"NOT APPROVED YET. Draft #{first.number} may be out of date.", *_still(look, look.unlisted), "",
+        "The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
+        " draft's list of sources, so check whether the draft depends on it.",
+        *_changes(_together(look.unlisted)), "",
+        "The whole draft:", *_barred(look.text), "",
+        f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
+        f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])
 
 
 def _run(args):
@@ -140,8 +146,12 @@ def _run(args):
         case "drafts":
             print(listing(desk.drafts()))
         case "approve":
-            path = desk.approve(args.number)
-            print(approved(args.number, path, desk.look(args.number)))
+            try:
+                path = desk.approve(args.number, args.unchanged)
+            except ReviewFirst as first:
+                print(review(first, args.desk))
+                sys.exit(3)
+            print(f"Approved: {path}. Nothing was sent.")
 
 
 def main():
