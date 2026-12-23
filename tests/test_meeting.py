@@ -84,6 +84,12 @@ class Checking(MeetingCase):
         self.check()
         self.assertFalse(self.asked())
 
+    def test_work_that_was_done_is_told_even_in_the_same_words(self):
+        self.first()
+        for n in range(2):
+            (self.files / f"{n}.txt").write_text("Room 4.")
+            self.assertTrue(self.check("Done.").news)
+
     def test_the_news_is_the_parts_that_are_new(self):
         self.first()
         self.plan.write_text(PLAN.replace("by Mei", "by Dara"))

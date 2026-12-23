@@ -22,7 +22,7 @@ INSTRUCTIONS = """You keep one agenda current for a meeting. It is for the owner
 agenda TEXT USES: save the whole agenda, in place of the last one. In uses, list every part, entry and item it relies on.
 On the agenda, keep apart what has only been promised, what has arrived and what the owner has approved. Arriving is not being approved. Take out what was withdrawn.
 Keep who owes what by when on the page of open items, one entry for each thing, and never more than one entry for the same thing. When news settles, moves or cancels an item, replace the item in this job, or it stays open.
-What only the owner can decide goes on the page as something to decide, with their name, and on the agenda as a question. Never decide it for them, and never write that they have.
+What only the owner can decide goes on the page as something to decide, with who as "the owner", and on the agenda as a question. Never decide it for them, and never write that they have.
 The owner's own lines on the agenda stay exactly as they are, even if one looks out of date: then tell the owner. They are private. Put nothing from them in a draft for anyone else, in the memory or on the page.
 Leave out what belongs to another meeting or customer, and say that you did.
 If the news changes nothing and nothing is on hold, save nothing and say so. In your last words, give only what changed and what the owner has to do."""
@@ -417,11 +417,12 @@ class Meeting:
         agendas = self.desk.memory.marked(MARK + self.state["title"])
         if new := [n for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]:
             said.append("Drafts to read: " + ", ".join(f"#{n}" for n in new))
-        return self._report("\n".join(said))
+        return self._report("\n".join(said), always=True)
 
-    def _report(self, text, quiet=False):
+    def _report(self, text, quiet=False, always=False):
+        """`always` is for work that was done: two checks may end on the same words."""
         self._write()
-        news = not quiet and text != self.state["said"]
+        news = always or not quiet and text != self.state["said"]
         if not quiet:
             self._save(said=text)
         return Report(text, news)
