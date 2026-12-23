@@ -228,6 +228,23 @@ class Loop(DeskCase):
                 self.assertEqual([n for n, _ in self.desk.drafts()], [quote])
             self.assertTrue(dict(self.desk.drafts())[quote].state.startswith("on hold"))
 
+    def test_the_owner_is_told_what_was_never_saved(self):
+        four, five, quote = self.quote_on_hold()
+        workshop, six = ("draft", {"text": "Workshop", "uses": []}), {"text": "Freight is 6"}
+        undone = [workshop, ("withdraw", {"number": five}), ("add", {**six, "replaces": [five]})]
+        outcome = self.desk.work("Correct.", Scripted(undone, "Done."))
+        self.assertEqual((outcome.ended, outcome.drafts), ("done", ()))
+        self.assertEqual(outcome.unsaved, ("Workshop", f"Taking back #{five}", "Freight is 6"))
+        # What it then does right, in the same words, is no longer missing. The rest still is.
+        outcome = self.desk.work("Correct.", Scripted(
+            undone, [workshop, ("add", {**six, "replaces": [five]})], [("open", {"number": 1})], "Done."))
+        self.assertEqual(outcome.unsaved, (f"Taking back #{five}",))
+        [record] = [f for f in sorted((self.desk.folder / "jobs").iterdir())[-1:]]
+        self.assertEqual(json.loads(record.read_text().splitlines()[-1])["unsaved"], [f"Taking back #{five}"])
+        # A draft that is saved already is not missing because a repeat of it was undone.
+        outcome = self.desk.work("Write.", Scripted([workshop], [workshop, ("draft", {"text": " "})], "Done."))
+        self.assertEqual(outcome.unsaved, (" ",))
+
     def test_a_job_stopped_inside_a_reply_leaves_nothing_of_it(self):
         four, five, quote = self.quote_on_hold()
         run = agent_memory.Session.add
@@ -382,9 +399,68 @@ class Approval(DeskCase):
         [change] = self.stopped(note).look.unlisted
         self.assertEqual((change.now, change.reason), (("The freight fee is 4",), ""))
         self.assertEqual([*change], ["The freight fee is 5", "The freight fee is 4"])
-        self.assertIn("Taken back, so this stands again:\n| The freight fee is 4", review(self.stopped(note)))
+        self.assertIn("Taken back, so this stands now:\n| The freight fee is 4", review(self.stopped(note)))
         owner.add("The freight fee is 6", replaces=[four])
         self.assertEqual(self.stopped(note).look.unlisted[0].now, ("The freight fee is 6",))
+
+    def invoice_after_a_correction_was_taken_back(self):
+        """An invoice at 6, after the 6 was taken back: 5 stands again, which rests on 50 miles."""
+        owner = self.desk.memory.memory.owner()
+        miles = owner.add("Distance is 50 miles").number
+        self.desk.work("Work out the fee.", five := Scripted(
+            [("open", {"number": miles})], [("add", {"text": "Freight is 5", "uses": [miles]})], "Done."))
+        five = int(re.search(r"#(\d+)", five.results[0])[1])
+        six = owner.add("Freight is 6", replaces=[five]).number
+        [invoice] = self.desk.work("Invoice.", Scripted(
+            [("open", {"number": six})], [("draft", {"text": "Freight is 6", "uses": []})], "Done.")).drafts
+        owner.withdraw(six)
+        return owner, invoice, miles, five
+
+    def test_what_stands_again_but_is_on_hold_is_not_shown_as_settled(self):
+        owner, invoice, miles, five = self.invoice_after_a_correction_was_taken_back()
+        first = self.stopped(invoice)
+        self.assertIn("so this stands now:\n| Freight is 5", review(first))
+        miles = owner.add("Distance is 90 miles", replaces=[miles]).number
+        second = self.stopped(invoice, first.code)
+        for shown in (review(second), listing(self.desk.drafts())):
+            self.assertNotIn("this stands now", shown)
+            self.assertIn("is itself on hold, so this is not settled:\n| Freight is 5\n"
+                          "It is on hold because this changed. Before:\n| Distance is 50 miles\n"
+                          "Now:\n| Distance is 90 miles", shown)
+        owner.add("Distance is 95 miles", replaces=[miles])
+        third = self.stopped(invoice, second.code)
+        self.assertIn("| Distance is 95 miles", review(third))
+        self.assertTrue(self.desk.approve(invoice, third.code).exists())
+
+    def test_nothing_changes_between_the_last_look_and_the_file(self):
+        owner, invoice, miles, five = self.invoice_after_a_correction_was_taken_back()
+        code = self.stopped(invoice).code
+        other = Desk(self.desk.folder)
+        self.addCleanup(other.close)
+        look = self.desk.look
+
+        def just_after(number):
+            seen = look(number)
+            other.memory.memory.owner().add("Freight is 7", replaces=[five])
+            return seen
+        with patch.object(self.desk, "look", just_after), self.assertRaisesRegex(Refused, "changed just now"):
+            self.desk.approve(invoice, code)
+        self.assertEqual([*(self.desk.folder / "approved").iterdir()], [])
+        self.assertIn("| Freight is 7", review(self.stopped(invoice, code)))
+        # And from that check on nobody else can save anything.
+        other.memory.memory.db.execute("pragma busy_timeout = 1")
+        with self.desk.memory.release(invoice), self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+            other.memory.memory.owner().add("Freight is 8")
+
+    def test_a_change_after_approval_is_shown_even_if_an_earlier_one_was_seen(self):
+        owner, invoice, miles, five = self.invoice_after_a_correction_was_taken_back()
+        self.desk.approve(invoice, self.stopped(invoice).code)
+        self.assertNotIn("SOMETHING CHANGED", listing(self.desk.drafts()))
+        owner.add("Freight is 7", replaces=[five])
+        shown = listing(self.desk.drafts())
+        self.assertIn("SOMETHING CHANGED", shown)
+        self.assertIn("Changed since it was approved: change 1", shown)
+        self.assertIn("| Freight is 7", shown)
 
     def test_nothing_stands_when_a_first_entry_is_taken_back(self):
         owner = self.desk.memory.memory.owner()

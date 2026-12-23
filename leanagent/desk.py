@@ -232,7 +232,7 @@ class Desk:
             if self._approved(number).exists():
                 seen = [change for changes in self._reviewed.of(number) for change in changes]
                 look = replace(look, state=f"approved; now {look.state}", unlisted=tuple(
-                    c for c in look.unlisted if [c.source, c.change] not in seen))
+                    c for c in look.unlisted if c.shown not in seen))
             yield number, look
 
     def replace(self, number, text):
@@ -283,7 +283,7 @@ class Desk:
                 if self.files and not self.files.unchanged():
                     raise PermissionError("One of your files changed just now. Look at the draft again.")
                 if look.unlisted:
-                    self._reviewed.add(number, [[c.source, c.change] for c in look.unlisted])
+                    self._reviewed.add(number, [c.shown for c in look.unlisted])
                 part = path.with_suffix(".part")   # so half a draft never looks approved
                 part.write_text(text.removeprefix(MARK), encoding="utf-8")
                 part.rename(path)
@@ -301,5 +301,4 @@ def _events(f):
 
 def _code(number, changes):
     """Short, the same every time, and different for any other draft or set of changes."""
-    seen = sorted((c.source, c.change, c.now) for c in changes)
-    return hashlib.sha256(repr((number, seen)).encode()).hexdigest()[:6]
+    return hashlib.sha256(repr((number, sorted(c.shown for c in changes))).encode()).hexdigest()[:6]

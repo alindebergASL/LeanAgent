@@ -355,13 +355,18 @@ class NextWeek(MeetingCase):
     def test_what_is_owed_carries_over_and_the_owners_lines_do_not(self):
         self.check(READ, lambda a: [("add", {"text": "Budget.", "uses": [part(a, "Luis")], "page": {
             "kind": "owed", "who": "Luis", "due": "2027-01-25"}}), *agenda("- Budget: Luis", "Luis")(a)], "Done.")
-        self.edit("- Budget", "- Private\n- Budget")
+        self.edit("- Budget", "- Private\n- A private point of the owner's\n- Budget")
         self.now = UNTIL
         self.check()
         old = self.meeting.number()
         self.meeting.begin("Review", UNTIL + timedelta(days=7), UNTIL)
         self.assertIsNone(self.meeting.number())
-        self.check([("agenda", {"text": "- Budget", "uses": []})], "Done.")
+        self.check([("agenda", {"text": "- Budget\n- Private", "uses": []}),
+                    ("draft", {"text": "- A private point of the owner's"})],
+                   [("agenda", {"text": "- Budget", "uses": []})], "Done.")
+        refused = self.model.history[2]
+        self.assertIn("for an earlier meeting", refused[0][1])
+        self.assertIn("which is private", refused[1][1])
         self.assertIn(f"The agenda of the last meeting is #{old}", self.model.history[0])
         self.assertIn("owed · Luis", self.model.history[0])
         self.assertNotIn("Private", self.page.read_text())

@@ -122,6 +122,8 @@ class Meeting:
             "title": f"# {what}, {_day(until)}\n",
             "last": self.number() if old else None,       # the agenda of the meeting before
             "written": "", "banner": "",                  # what the program last put in agenda.md
+            # Their lines for the meetings before stay private, but don't belong on this agenda.
+            "private": [*old.get("private", ()), *old["kept"]] if old else [],
             "kept": [], "cut": [],                        # the owner's own lines, and what they took out
             "seen": {"files": old["seen"]["files"] if old else {}},   # what the last check dealt with
             "left": None,                                 # what a check that was given up had to look at
@@ -193,7 +195,7 @@ class Meeting:
         if name != "agenda":
             if isinstance(text, str):
                 said = " ".join(text.split())
-                if any(len(line) > 20 and " ".join(line.split()) in said for line in self.state["kept"]):
+                if any(len(line) > 20 and " ".join(line.split()) in said for line in (*self.state["kept"], *self.state.get("private", ()))):
                     raise ValueError("That has a line the owner wrote on their agenda, which is private.")
             if name == "draft" and arguments.get("replaces") is not None and arguments["replaces"] == self.number():
                 raise ValueError("That is the agenda. Only the agenda tool can redo it, in a check of the meeting.")
@@ -202,6 +204,9 @@ class Meeting:
             raise ValueError("An agenda takes text, and the numbers of all it uses.")
         text = text.strip("\n").removeprefix(self.state["title"].strip("\n")).strip("\n")
         lines = _lines(text)
+        if past := [x for x in self.state.get("private", ()) if x in lines and x not in self.state["kept"]]:
+            raise ValueError("The owner wrote these lines for an earlier meeting. Leave them out:\n"
+                             + _barred("\n".join(past)))
         if lost := [x for x in self.state["kept"] if x not in lines]:
             raise ValueError("The owner wrote these lines. Keep each as a line of its own, word for word:\n"
                              + _barred("\n".join(lost)))
@@ -364,6 +369,9 @@ class Meeting:
                         + (", ".join(sees["files"]) or "none") + ".")
             if s["last"]:
                 said.append(f"The agenda of the last meeting is #{s['last']}.")
+            if s.get("private"):
+                said.append("These lines on earlier agendas were the owner's own, for those meetings. Leave them "
+                            "off this one:\n" + _barred("\n".join(s["private"])))
         else:
             said.append("The agenda now:\n" + _barred(self.text(number)))
         if number is None and s["written"]:
@@ -414,6 +422,8 @@ class Meeting:
                         + "; ".join(map(_item, left)))
         if ask := [i for i in items if i.kind == "to decide" and i.number not in job["items"]]:
             said.append("For you to decide: " + "; ".join(map(_item, ask)))
+        if done.unsaved:
+            said.append("NOT SAVED. The assistant tried these and never managed to:\n" + _barred("\n".join(done.unsaved)))
         agendas = self.desk.memory.marked(MARK + self.state["title"])
         if new := [n for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]:
             said.append("Drafts to read: " + ", ".join(f"#{n}" for n in new))

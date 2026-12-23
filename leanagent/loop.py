@@ -39,6 +39,7 @@ class Outcome:
     text: str      # the model's last words to the owner
     drafts: tuple  # the numbers of the drafts it saved
     tokens: int
+    unsaved: tuple = ()  # what it tried to save or take back, and never managed to
 
 
 def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000, files=None,
@@ -67,7 +68,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
            page=page)
     # With the job and not with the rules: a model wrote what is on it.
     job = f"{page}\n\nThe job:\n{job}" if page else job
-    conversation, saved, used = model.start(system, tools), [], 0
+    conversation, saved, used, tried = model.start(system, tools), [], 0, {}
 
     def call(name, arguments):
         if not isinstance(arguments, dict):
@@ -108,6 +109,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         if results is None:     # its calls may or may not have been carried out
             pending = reply
             break
+        _note(tried, reply.calls, results)
         seen += [(c.name, answer) for c, (_, answer) in zip(reply.calls, results, strict=True)]
         ask, new, step = conversation.answer, results, step + 1
     if past:
@@ -153,13 +155,30 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                 if number not in saved:
                     drafts.add(number)
                     saved.append(number)
+        _note(tried, reply.calls, results)
         record("results", results=results)
         if step >= steps or used >= tokens:
             ended = "reached the step limit" if step >= steps else "reached the token limit"
             break
         ask, new = conversation.answer, results
-    record("end", ended=ended, tokens=used)
-    return Outcome(ended, text, tuple(saved), used)
+    unsaved = tuple(what for what, managed in tried.items() if not managed)
+    record("end", ended=ended, tokens=used, unsaved=unsaved)
+    return Outcome(ended, text, tuple(saved), used, unsaved)
+
+
+def _note(tried, calls, results):
+    """Whether each thing the model tried to save or take back was managed, in this reply or before."""
+    for c, (_, answer) in zip(calls, results):
+        if what := _change_asked(c):
+            tried[what] = tried.get(what) or not answer.startswith("Not done")
+
+
+def _change_asked(call):
+    """What a call would save or take back, in words; "" if it only reads."""
+    given = call.arguments if isinstance(call.arguments, dict) else {}
+    if call.name in ("add", "draft"):
+        return str(given.get("text", "")).removeprefix(MARK) or f"An empty {call.name}"
+    return f"Taking back #{given.get('number')}" if call.name == "withdraw" else ""
 
 
 def _any_in(numbers, drafts):

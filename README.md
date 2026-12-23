@@ -141,6 +141,9 @@ not do is measured by `python -m experiments.page_of_open_items`, free, with mad
 - If it had read something that has since changed and did not list it, `approve` shows you the old and new
   words and approves nothing. You can still approve the draft as it is, with the code it prints. The code
   is for that draft and those changes: if anything else changes, you are asked again.
+- The calls in one reply are saved together or not at all: if something was taken back and an add failed,
+  none of them is saved. `work` lists what the assistant tried to save and never managed to. It goes by the
+  words, so something that was then saved in other words is listed too.
 - A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
   a search result alone, the draft stays approvable.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
@@ -148,7 +151,7 @@ not do is measured by `python -m experiments.page_of_open_items`, free, with mad
 - A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
-  `approved; now on hold`.
+  `approved; now on hold`, or shows what changed after you approved it.
 - A draft based on limited entries is shown as `LIMITED TO` their labels. Approving it is still up to you.
 - A model that refuses or is cut off ends the job. Nothing is retried on a different model.
 
