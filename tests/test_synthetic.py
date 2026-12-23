@@ -127,15 +127,15 @@ class TheWorlds(Folder):
                     played = play(world, memory, 1, self.folder, {"person": who, "assistant": Clerk()})
                     self.assertEqual([r["ended"] for r in played], ["ended"] * len(world.sittings))
                     where = home(self.folder, world, memory, 1)
-                    for n in judge.unread(where):
-                        self.assertTrue(judge.read(Nodder("no"), world, where, n))
+                    self.assertTrue(judge.read(Nodder("no"), world, where))
+                    self.assertEqual(judge.unread(where), [])
         self.assertIn("rosa", judge.score(self.folder, WORLDS))
 
     def test_a_judge_is_shown_the_facts_and_not_the_right_answers(self):
         play(TOY, "agent", 1, self.folder, {"person": toy_person(), "assistant": Clerk()})
         text = judge.packet(TOY, 2, days(home(self.folder, TOY, "agent", 1)))
         self.assertIn("TRUTH-TWO", text)
-        self.assertIn("1. QUESTION-TWO?", text)
+        self.assertIn("2.1. QUESTION-TWO?", text)
         self.assertNotIn("TRUTH-ONE", text)
         self.assertNotIn('"no"', text.rpartition("QUESTIONS")[2])
 
@@ -197,8 +197,10 @@ class APersonAtADesk(Folder):
     def test_an_answer_that_cannot_be_read_is_not_a_mark(self):
         where, _ = self.played("agent", True)
         self.assertFalse(judge.read(Scripted("I think it went well."), TOY, where, 1))
-        self.assertTrue(judge.read(Scripted('Here:\n```json\n{"1": {"answer": "Yes", "why": "940"}}\n```'), TOY, where, 1))
-        self.assertTrue(judge.read(Nodder("cannot tell"), TOY, where, 2))
+        self.assertFalse(judge.read(Scripted('{"1.1": {"answer": "yes", "why": "half of it"}}'), TOY, where))
+        self.assertEqual(judge.unread(where), [1, 2])
+        self.assertTrue(judge.read(Scripted('Here:\n```json\n{"1.1": {"answer": "Yes", "why": "940"}}\n```'), TOY, where, 1))
+        self.assertTrue(judge.read(Nodder("cannot tell"), TOY, where))
         marks = [ok for _, _, ok, _ in judge.marks(TOY, where)]
         self.assertEqual(marks, [True, None])
         table = judge.score(self.folder, {"toy": TOY})
@@ -226,6 +228,13 @@ class TheTrial(Folder):
         self.assertEqual([(a["approved"], a["warned"]) for a in tried], [(True, False)] * 5)
         counts = judge.counts(HURRIED, home(self.folder, HURRIED, "plain", 1))
         self.assertEqual(counts["approved texts with out-of-date wording (by pattern)"], 2)
+
+    def test_an_out_of_date_draft_that_nobody_approved_is_still_counted(self):
+        [record] = play(HURRIED, "plain", 1, self.folder, {"person": Walker([("drafts", {}), END]), "assistant": Clerk()})
+        counts = judge.counts(HURRIED, home(self.folder, HURRIED, "plain", 1))
+        self.assertEqual(len(record["open"]), 5)
+        self.assertEqual(counts["out-of-date drafts still approvable at the end (by pattern)"], 2)
+        self.assertEqual(counts["approved texts with out-of-date wording (by pattern)"], 0)
 
 
 class SeveralAssistants(Folder):

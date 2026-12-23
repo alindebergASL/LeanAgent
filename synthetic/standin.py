@@ -275,6 +275,6 @@ class Nodder:
         return self
 
     def say(self, text):
-        numbers = re.findall(r"^(\d+)\. ", text.rpartition("QUESTIONS")[2], re.M)
+        numbers = re.findall(r"^(\d+\.\d+)\. ", text, re.M)
         answer = json.dumps({n: {"answer": self.word, "why": "stand-in"} for n in numbers})
         return _reply(answer, "")

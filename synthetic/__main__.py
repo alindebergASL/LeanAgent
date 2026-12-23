@@ -135,9 +135,9 @@ def main():
             case "read":
                 source = Models(args.folder, args.minutes, args.effort)
                 homes = sorted(p for p in args.folder.iterdir() if (p / "days.jsonl").exists())
-                jobs = [lambda h=h, n=n: judge.read(source.seat(args.model, "judge"),
-                                                    WORLDS[h.name.rsplit("-", 2)[0]], h, n)
-                        for h in homes for n in judge.unread(h)]
+                jobs = [lambda h=h: judge.read(source.seat(args.model, "judge"),
+                                               WORLDS[h.name.rsplit("-", 2)[0]], h)
+                        for h in homes if judge.unread(h)]
                 _together(jobs, args.together)
                 source.stop()
                 print(judge.score(args.folder, WORLDS))
