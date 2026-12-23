@@ -98,6 +98,14 @@ class Checking(MeetingCase):
         self.assertNotIn("Luis", self.model.history[0])
         self.assertEqual(self.desk.look(self.meeting.number()).state, "current")
 
+    def test_what_the_last_agenda_relied_on_counts_without_being_opened_again(self):
+        self.first()
+        (self.files / "room.txt").write_text("Room 4.")
+        self.check([("read", {"name": "room.txt"})], agenda("- Slide: promised by Mei\n- Room 4", "Room 4"), "Done.")
+        self.plan.write_text(PLAN.replace("by Mei", "by Dara"))
+        self.desk._catch_up()
+        self.assertIn("on hold", self.desk.look(self.meeting.number()).state)
+
     def test_a_file_that_is_gone_is_news(self):
         (self.files / "new.txt").write_text("Room 4.")
         self.first()

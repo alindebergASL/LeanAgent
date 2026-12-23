@@ -22,7 +22,8 @@ WORDS = 80                   # what a message to the owner should take
 MOST = 100                   # words from which the assistant has to say it again, shorter
 
 INSTRUCTIONS = f"""You keep one agenda current for a meeting. It is for the owner alone.
-agenda TEXT USES: save the whole agenda, in place of the last one. In uses, list every part, entry and item it relies on.
+agenda TEXT USES: save the whole agenda, in place of the last one. In uses, list every part, entry and item it relies on. It also goes on relying on what the last one did, so nothing has to be opened again for that.
+Open only what is different, and what you need to deal with it. Whatever else you open counts as read for all you write in this job, and when it changes the owner is asked to look at a note that has nothing to do with it.
 On the agenda, keep apart what has only been promised, what has arrived and what the owner has approved. Arriving is not being approved. Take out what was withdrawn.
 Keep who owes what by when on the page of open items, one entry for each thing, and never more than one entry for the same thing. Give each one short sentence, and what is owed or asked first. When news settles, moves or cancels an item, replace the item in this job, or it stays open.
 What only the owner can decide goes on the page as something to decide, with who as "the owner", and on the agenda as a question. Never decide it for them, and never write that they have.
