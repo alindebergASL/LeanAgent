@@ -129,11 +129,13 @@ WALKS = ((CHIEF, lambda marks: chief()), (EXEC, executive), (HOME, lambda marks:
 
 
 class TheRoles(Folder):
-    def test_the_roles_are_listed_and_the_four_people_stay_what_is_played_unless_asked(self):
+    def test_the_roles_are_listed_and_are_played_with_rosa_unless_other_worlds_are_named(self):
         self.assertEqual([w.name for w in ROLES], ["chief-of-staff", "exec-assistant", "personal-assistant"])
         self.assertLessEqual({w.name for w in ROLES}, set(WORLDS))
         asked = _parser().parse_args(["play", "results", "--model", "bridge:test"])
-        self.assertEqual(asked.world, [w.name for w in PEOPLE])
+        self.assertEqual(asked.world, ["rosa", "chief-of-staff", "exec-assistant", "personal-assistant"])
+        asked = _parser().parse_args(["play", "results", "--model", "bridge:test", "--world", "edwin", "chen"])
+        self.assertEqual(asked.world, ["edwin", "chen"])
 
     def test_every_weekday_that_is_named_with_a_date_is_that_day_in_2027(self):
         dated = re.compile(r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? (\d{1,2}) (%s)\b" % "|".join(MONTHS))

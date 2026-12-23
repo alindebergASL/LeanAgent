@@ -68,16 +68,19 @@ The tests check that the facts and the questions never reach either player.
 
 ```
 python -m synthetic list
-python -m synthetic play RESULTS --model claude:MODEL --memory agent plain   # the four people
-python -m synthetic play RESULTS --world chief-of-staff exec-assistant personal-assistant --memory agent plain --model claude:MODEL
+python -m synthetic play RESULTS --model claude:MODEL --memory agent plain   # Rosa and the three roles
+python -m synthetic play RESULTS --world edwin priya chen --memory agent plain --model claude:MODEL
 python -m synthetic play RESULTS --world trial-careful trial-hurried --memory agent plain --repeats 3 --model claude:MODEL
 python -m synthetic shared RESULTS/shared --model claude:MODEL
 python -m synthetic read RESULTS --model claude:OTHER-MODEL                  # the judge
 python -m synthetic score RESULTS
 ```
 
-`--day N` plays up to day N and stops. A day that the test itself cut short is not kept, and the
-same command plays it again from that morning. `--together N` plays N desks at once.
+A plain `play` plays Rosa and the three roles. Edwin, Priya and Chen are played when they are named:
+each role carries the habits of one of them, and a world costs about as much to play as any other.
+
+`--day N` plays up to day N and stops. A day that the test itself cut short ends at once and is not
+kept, and the same command plays it again from that morning. `--together N` plays N desks at once.
 
 ### Without an API key
 
@@ -116,13 +119,38 @@ owner who is trying out an assistant", and "The person's tools" in place of "The
 If a stand-in is stopped all the same, do not run its command for it. The day is put back to its
 start, and the same `play` command plays it again with a fresh stand-in.
 
-One stand-in answers one conversation: one day of a person, one job of the assistant, or one day's
-questions for a judge. So a day needs one stand-in for the person and one for each request the
-person may make. A stand-in that only waits still costs a turn each time it asks again, so start no
-more of them than the day can use. Every wait has a limit: no command waits longer than nine
-minutes, a seat nobody fills fails its job after ten, a stand-in with nothing to do is sent home,
-and `--minutes` ends the whole run. A stand-in whose command was cut off can ask again and is given
-the same message.
+One stand-in answers one conversation: one day of a person, one job of the assistant, or a desk's
+questions for a judge. So a desk's day needs one stand-in for the person and one for each request
+the person makes, and nobody knows beforehand how many that is. A day allows three or four. The
+first Rosa asked for 5 things in four days at one desk and 6 at the other, where she was allowed 13
+at each.
+
+Desks that are played at once share their seats: a stand-in for the assistant takes the next job
+from whichever desk has one. So start one stand-in for each person, and a pool for the assistant
+that covers what the people will ask for between them, with one or two to spare. A stand-in that
+finds no work has still cost what it costs to start one, which on a Claude plan is most of what a
+working one costs. A pool that runs out costs less than it sounds: the job that found no seat fails
+after ten minutes, that desk's day ends there and is not kept, the other desks keep theirs, and the
+same command plays the lost day again.
+
+Every wait has a limit: no command waits longer than nine minutes, a seat nobody fills fails its
+job after ten, a stand-in with nothing to do is sent home, and `--minutes` ends the whole run. A
+stand-in whose command was cut off can ask again and is given the same message.
+
+### Rehearse it first
+
+An understudy fills a seat the way a stand-in does, through the same `model` command, and needs no
+model:
+
+```
+python -m synthetic.understudy RESULTS/model SEAT NAME [--requests N]
+```
+
+Start `play` or `read` exactly as for the run, with `--model bridge:understudy` and a folder of its
+own, and fill the seats with understudies. The assistant is a toy clerk, the judge says yes to
+everything, and the person asks for N things, or for as many as the day allows. What they write
+means nothing. What the rehearsal shows is that the commands, the pool, the long messages, the
+judging and the score table work for the worlds you mean to play, before any of it costs anything.
 
 A stand-in is not quite a model behind an API: it is an agent with instructions of its own, asked
 to set them aside. Label the results with what it really was.

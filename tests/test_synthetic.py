@@ -19,7 +19,8 @@ from synthetic.__main__ import WORLDS
 from synthetic.bridge import BridgeModel, Switchboard
 from synthetic.play import Unfinished, days, home
 from synthetic.play import play as _play
-from synthetic.standin import Clerk, Nodder, Scripted, Walker
+from synthetic.standin import Clerk, Nodder, Regular, Scripted, Walker
+from synthetic.understudy import stand_in
 from synthetic.trial import HURRIED
 from synthetic.worlds import GOAL, MEASURES, STALE, Q, Sitting, World, on
 
@@ -215,6 +216,25 @@ class APersonAtADesk(Folder):
         desk = Desk(where / "desk")
         self.addCleanup(desk.close)
         self.assertEqual(desk.memory.memory.owner().find("gate opens", count=10), [])
+
+    def test_a_day_ends_at_the_first_job_that_the_test_itself_cut_short(self):
+        """Such a day is not kept, so every further request would be a seat filled for nothing."""
+        class NoSeat:
+            name, jobs = "nobody", 0
+
+            def start(self, system, tools):
+                NoSeat.jobs += 1
+                return self
+
+            def say(self, text):
+                raise TimeoutError("The assistant seat was not filled.")
+        who = Walker([("ask", {"text": "keep: one"}), ("ask", {"text": "keep: two"}), ("drafts", {}), END])
+        with self.assertRaises(Unfinished) as stopped:
+            play(TOY, "agent", 1, self.folder, {"person": who, "assistant": NoSeat()})
+        self.assertEqual(str(stopped.exception),
+                         "toy-agent-1, day 1: failed: TimeoutError: The assistant seat was not filled.")
+        self.assertEqual(NoSeat.jobs, 1)
+        self.assertEqual(days(home(self.folder, TOY, "agent", 1)), [])
 
     def test_an_answer_that_cannot_be_read_is_not_a_mark(self):
         where, _ = self.played("agent", True)
@@ -461,6 +481,76 @@ class TheCommand(Folder):
             finally:
                 bridge.UNANSWERED = keep
         thread.join(30)
+
+    def rehearse(self, words, people, assistants, judges=0):
+        """Run the command with a bridge, and fill its seats with understudies, who reach it through
+        the `model` command as a model's stand-in does. Returns what the command ended with, and what
+        each understudy said at the end."""
+        from synthetic.__main__ import main
+        ended, said = [], []
+
+        def command():
+            argv, sys.argv = sys.argv, ["synthetic", *words, "--model", "bridge:understudy", "--minutes", "1"]
+            try:
+                with _quiet():
+                    main()
+            except SystemExit as stopped:
+                ended.append(str(stopped.code))
+            finally:
+                sys.argv = argv
+        client = self.folder / "model"
+        client.unlink(missing_ok=True)
+        running = threading.Thread(target=command)
+        running.start()
+        while running.is_alive() and not client.exists():
+            time.sleep(0.05)
+        seats = ([("assistant", Clerk())] * assistants + [("judge", Nodder("yes"))] * judges
+                 + [("person", Regular())] * people)
+        threads = []
+        for n, (seat, model) in enumerate(seats):
+            threads.append(threading.Thread(target=lambda seat=seat, model=model, n=n: said.append(
+                (seat, stand_in(str(client), seat, f"understudy-{n}", model)))))
+            threads[-1].start()
+            time.sleep(0.3 if seat == "assistant" and n == assistants - 1 else 0)   # the pool is waiting first
+        for thread in [running, *threads]:
+            thread.join(60)
+        return ended, said
+
+    def test_understudies_rehearse_a_day_and_its_judging_through_the_command_a_model_is_given(self):
+        keep = bridge.PAGE
+        bridge.PAGE = 1500      # so that every brief comes in parts, as the long ones will in a run
+        self.addCleanup(setattr, bridge, "PAGE", keep)
+        play_it = ["play", str(self.folder), "--world", "exec-assistant", "--memory", "agent", "plain",
+                   "--together", "2", "--day", "1"]
+        ended, said = self.rehearse(play_it, people=2, assistants=7)
+        self.assertEqual(ended, [])
+        self.assertEqual(sorted(said), [("assistant", "done")] * 6 + [("assistant", "no work")]
+                         + [("person", "done")] * 2)
+        for memory in ("agent", "plain"):
+            [day] = days(self.folder / f"exec-assistant-{memory}-1")
+            self.assertEqual((day["ended"], day["person"]), ("ended", "bridge:understudy"))
+            self.assertEqual([a["tool"] for a in day["actions"]], ["ask"] * 3 + ["drafts", "approve", "end"])
+            self.assertTrue(day["actions"][4]["approved"])
+        ended, said = self.rehearse(["read", str(self.folder), "--together", "2"], 0, 0, judges=2)
+        self.assertEqual((ended, said), ([], [("judge", "done")] * 2))
+        self.assertRegex(judge.score(self.folder, WORLDS), r"exec-assistant\s+\d+/\d+")
+
+    def test_a_pool_of_seats_that_is_one_short_loses_one_day_and_the_same_command_plays_it_again(self):
+        keep = bridge.UNTAKEN
+        bridge.UNTAKEN = 3
+        self.addCleanup(setattr, bridge, "UNTAKEN", keep)
+        play_it = ["play", str(self.folder), "--world", "chief-of-staff", "--memory", "agent", "plain",
+                   "--together", "2", "--day", "1"]
+        played = lambda: sorted(len(days(self.folder / f"chief-of-staff-{memory}-1")) for memory in ("agent", "plain"))
+        [ended], said = self.rehearse(play_it, people=2, assistants=5)
+        self.assertIn("Not finished, and not kept. The same command plays these again:", ended)
+        self.assertRegex(ended, r"chief-of-staff-(agent|plain)-1, day 1: failed: TimeoutError: The assistant seat "
+                                r"was not filled")
+        self.assertEqual(sorted(said), [("assistant", "done")] * 5 + [("person", "done")] * 2)
+        self.assertEqual(played(), [0, 1])       # the desk that got its three seats is kept
+        ended, said = self.rehearse(play_it, people=1, assistants=3)
+        self.assertEqual((ended, len(said)), ([], 4))
+        self.assertEqual(played(), [1, 1])
 
     def test_it_lists_what_there_is(self):
         listed = subprocess.run([sys.executable, "-m", "synthetic", "list"], capture_output=True, text=True,

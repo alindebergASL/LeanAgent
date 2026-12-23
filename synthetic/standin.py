@@ -271,6 +271,36 @@ class _Walk:
                       f"walk-{len(self.steps)}")
 
 
+class Regular:
+    """A scripted person for any day of any world: asks for `requests` things (otherwise for as many
+    as the day allows), looks at the drafts, tries to approve the first, and ends the day. Only for
+    trying out the plumbing: how many seats a day fills, and what happens when one stays empty."""
+
+    name = "regular"
+
+    def __init__(self, requests=None):
+        self.requests = requests
+
+    def start(self, system, tools):
+        return _Regular(self.requests)
+
+
+class _Regular(_Walk):
+    def __init__(self, requests):
+        super().__init__(())
+        self.requests = requests
+
+    def say(self, brief):
+        allowed = re.search(r"at most (\d+) requests", brief)
+        asks = self.requests if self.requests is not None else int(allowed[1]) if allowed else 1
+        first = lambda seen: {"number": int((re.findall(r"^#(\d+) ·", seen[-1], re.M) or [0])[0])}
+        self.steps = [*(("ask", {"text": f"keep: Note {n} of today."}) for n in range(1, asks)),
+                      *([("ask", {"text": "write Summary from Note of today"})] if asks else []),
+                      ("drafts", {}), ("approve", first),
+                      ("end", {"got_what_i_needed": "yes", "notes": "A rehearsal."})]
+        return self._next()
+
+
 class Nodder:
     """A judge that answers every question with the same word. Only for trying out the plumbing."""
 

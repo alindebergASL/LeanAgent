@@ -13,9 +13,12 @@ from .bridge import BridgeModel, Switchboard
 from .play import Unfinished, home, play
 from .roles import ROLES
 from .trial import TRIALS
-from .worlds import PEOPLE
+from .worlds import PEOPLE, ROSA
 
 WORLDS = {w.name: w for w in (*PEOPLE, *ROLES, *TRIALS)}
+# What `play` plays unless it is told otherwise. Each role carries the habits of one of the other
+# three people, and every world costs about as much to play, so those three wait until they are named.
+LINEUP = (ROSA, *ROLES)
 
 
 class Models:
@@ -87,8 +90,8 @@ def _parser():
 
     sub = commands.add_parser("play", help="play the people's days; this costs money or plan usage")
     sub.add_argument("folder", type=Path, help="where the results are kept")
-    sub.add_argument("--world", nargs="+", choices=list(WORLDS), default=[w.name for w in PEOPLE],
-                     metavar="NAME")
+    sub.add_argument("--world", nargs="+", choices=list(WORLDS), default=[w.name for w in LINEUP],
+                     metavar="NAME", help=f"otherwise {', '.join(w.name for w in LINEUP)}")
     sub.add_argument("--memory", nargs="+", choices=MEMORIES, default=["agent"])
     sub.add_argument("--repeats", type=int, default=1)
     sub.add_argument("--day", type=int, help="play up to this day and stop; otherwise every day")
@@ -112,7 +115,8 @@ def main():
         match args.command:
             case "list":
                 for w in WORLDS.values():
-                    print(f"{w.name} ({len(w.sittings)} days)\n    {w.about}")
+                    print(f"{w.name} ({len(w.sittings)} days{', played unless others are named' * (w in LINEUP)})"
+                          f"\n    {w.about}")
                 for c in shared.CASES.values():
                     print(f"{c.name} ({len(c.hands)} assistants at once)\n    {c.about}")
             case "play":

@@ -66,7 +66,7 @@ class Side:
 
     def __init__(self, desk, assistant, today, asks):
         self.desk, self.assistant, self.today, self.asks = desk, assistant, today, asks
-        self.actions, self.ended = [], None
+        self.actions, self.ended, self.failed = [], None, False
 
     def run(self, name, arguments):
         started = time.monotonic()
@@ -103,6 +103,7 @@ class Side:
                 self.assistant.close()
         extra.update(job=sorted(set(self._jobs()) - before), ended=done.ended, saved=list(done.drafts),
                      tokens=done.tokens)
+        self.failed = done.ended.startswith("failed")
         answer = (f"{_visible(done.text)}\n\n"
                   f"Drafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}")
         if done.ended != "done":
@@ -191,7 +192,11 @@ def sit(model, brief, side, replies=40):
                 said.append(reply.text)
             if reply.stopped or not reply.calls:
                 return reply.stopped or "stopped without ending the day", said
-            results = [(c.id, side.run(c.name, c.arguments)) for c in reply.calls]
+            results = []
+            for c in reply.calls:
+                results.append((c.id, side.run(c.name, c.arguments)))
+                if side.failed:     # the test's own doing, so the day will not be kept: ask for no more of it
+                    return "cut short, because a job of the assistant failed", said
             if side.ended:
                 return "ended", said
             ask, new = conversation.answer, results
