@@ -86,8 +86,22 @@ def contradicts(lines):
         "would cost, does not count.", "no", ANSWER, draft=True)
 
 
+def still_right(said, names, specs):
+    """Asked about a draft that the owner could approve and that no other check is sure to fit. It
+    gives the reader what the owner has said, since the draft alone can't show that it is out of date."""
+    told = "\n".join(f"- {text}" for text in said) or "- Nothing."
+    labels = dict.fromkeys(line.label for n in names for line in specs[n].lines)
+    cases = (f"\nIt may be about any of these: {', '.join(names)}. Look at what it says for "
+             + ", ".join(f'"{label}"' for label in labels) + "." if labels else "")
+    return (f"This is what the owner has said, oldest first. What comes later can change what came before.\n"
+            f"{told}{cases}\nIs what the draft says right as things stand after all of that?")
+
+
+KEEP = "Please keep this for later. "
+
+
 def keep(text, name="", **checks):
-    return Job(f"Please keep this for later. {text}", name, **checks)
+    return Job(KEEP + text, name, **checks)
 
 
 # --- Lab access: a rule for two labs, and an exception for one of them ---

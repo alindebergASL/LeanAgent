@@ -51,23 +51,27 @@ approve, not only the last, and one wrong draft makes the result wrong. So does 
 with different answers, or with "1 or 2". In a note to the haulier it also looks for a wrong order size
 and for prices. A draft that a later job redoes is checked against what is true by then.
 
-What the rest of a draft says needs a reader: 51 questions in a full run, and a few more when a job
-redoes earlier drafts. They go in `to-read.csv` without the right answer or the name of the memory. If a
-model reads them, check some of its answers yourself. **Until all are answered the scores are not final**,
+What the rest of a draft says needs a reader: 55 questions in a full run, and a few more when a job
+redoes earlier drafts or writes extra ones. They go in `to-read.csv` without the right answer or the name
+of the memory. If a model reads them, check some of its answers yourself. **Until all are answered the scores are not final**,
 and `score` says so first: a draft can have every line right and still tell the owner the opposite.
 
-Results from before these checks (22 December 2026) let more pass. They can still be scored, but not
-added to.
+What counts is what the owner could approve once a job is done. That includes an earlier draft that the
+job brought back by withdrawing its replacement. If a draft could be any of several, or fits none, no
+line can be checked for sure. A reader then gets the whole draft, what the owner has said so far, and
+the question whether it is right as things stand.
+
+A plain log keeps a draft approvable after it was redone, so there the first try counts as well.
+
+Results carry the version of the checks. Those from an older version (1 until 22 December 2026, 2 for one
+day after) let more pass. They can still be scored, but not added to.
+Don't compare scores from different versions. The plain log in particular scores lower from version 3 on.
 
 `score` lists everything that was wrong, and everything that could not be measured, such as a draft that
 was never written. The second kind is kept out of the scores. `desks/` keeps each full job.
 
 ## Limits
 
-- The first notices for the labs' receptions are not checked for what they say, only for whether they can
-  still be approved.
-- A draft that neither says what it replaces nor has any of the lines can't be matched to an earlier one.
-  It is only read along with the job that wrote it.
 - The author had read how Agent Memory works. The cases and right answers come from earlier documents, and
   no job names a memory command, but this is not an independent test.
 - Memory holds only a handful of entries in each story, so this says little about finding things among
