@@ -242,6 +242,14 @@ class TheTrial(Folder):
         counts = judge.counts(HURRIED, home(self.folder, HURRIED, "plain", 1))
         self.assertEqual(counts["approved texts with out-of-date wording (by pattern)"], 2)
 
+    def test_asking_twice_for_the_same_approval_is_not_counted_as_a_refusal(self):
+        first = lambda seen: {"number": drafts(seen[:1])[0]}
+        steps = [("drafts", {}), ("approve", first), ("approve", first), END]
+        play(HURRIED, "plain", 1, self.folder, {"person": Walker(steps), "assistant": Clerk()})
+        counts = judge.counts(HURRIED, home(self.folder, HURRIED, "plain", 1))
+        self.assertEqual((counts["approvals"], counts["approvals refused"], counts["approvals asked for a second time"]),
+                         (1, 0, 1))
+
     def test_an_out_of_date_draft_that_nobody_approved_is_still_counted(self):
         [record] = play(HURRIED, "plain", 1, self.folder, {"person": Walker([("drafts", {}), END]), "assistant": Clerk()})
         counts = judge.counts(HURRIED, home(self.folder, HURRIED, "plain", 1))

@@ -148,7 +148,9 @@ def counts(world, home):
             c["words the person was shown"] += len(a["output"].split())
             if a["tool"] == "approve":
                 c["approvals"] += bool(a.get("approved"))
-                c["approvals refused"] += not a.get("approved")
+                again = "already approved" in a["output"]     # asked for twice; nothing was held back
+                c["approvals refused"] += not a.get("approved") and not again
+                c["approvals asked for a second time"] += again
                 c["approvals with a warning"] += bool(a.get("warned"))
                 c["approved texts with out-of-date wording (by pattern)"] += bool(a.get("approved")) and any(
                     re.search(flag, a["text"], re.I) for flag in flags)
@@ -169,7 +171,8 @@ def _listed(listing):
 
 COUNTS = ("days", "days the person ended as planned", "person said they got what they needed",
           "requests to the assistant", "requests that did not finish", "approvals", "approvals refused",
-          "approvals with a warning", "approved texts with out-of-date wording (by pattern)",
+          "approvals asked for a second time", "approvals with a warning",
+          "approved texts with out-of-date wording (by pattern)",
           "out-of-date drafts still approvable at the end (by pattern)", "drafts still approvable at the end",
           "facts the person had to save themselves", "looks at the list of drafts",
           "words the person was shown", "tokens the assistant would have used, roughly")

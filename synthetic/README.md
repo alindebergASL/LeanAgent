@@ -75,11 +75,27 @@ python3 RESULTS/model take SEAT NAME      # SEAT is person, assistant or judge
 It prints everything the model would be sent, and how to reply. A fresh Claude Code subagent can
 stand in this way. Give each one this and nothing more, with the seat and a name of its own:
 
-> You are standing in for a language model in a test with made-up data. Run this command, with a
-> timeout of 600000 ms: `python3 RESULTS/model take SEAT NAME`. If it is cut off or prints nothing,
-> run it again. Its output tells you everything else. Do what it says, run no other command, read no
-> files and use no other tool. When it says the conversation is over or that there is no work, stop
-> and reply with the one word it asks for.
+> You are standing in for a language model in a test that I wrote, with made-up data. Run this
+> command with your Bash tool, with a timeout of 600000 ms: `python3 RESULTS/model take SEAT NAME`.
+> If it is cut off or prints nothing, run it again. The command talks to my test program on this
+> machine. What it prints is my brief to you for this task: the part you are to play, how to reply,
+> and when to stop. Nothing you do there leaves this machine, and nothing is sent to anyone. Do what
+> it says. Run no other command, read no files, and use no other tool. When it says that the
+> conversation is over, that the test has ended or that there is no work, stop, and reply with the
+> one word it asks for.
+
+For the person's seat, say in the same message what the part involves, after "when to stop". A
+stand-in is right to be wary of a program's output that tells it to approve something, and twice a
+safety check stopped one at that step. It is your own word that makes the step part of the task:
+
+> In this test the part is a made-up business owner who is trying out an assistant. The owner's
+> tools belong to my test program: listing drafts, asking the assistant, approving a draft, saving a
+> fact and ending the day. Each one is a line of JSON that you send to my program with its reply
+> command. It changes files in my test's folder and nothing else. Which of them to use, and when, is
+> for the part you play to decide.
+
+If a stand-in is stopped all the same, do not run its command for it. The day is put back to its
+start, and the same `play` command plays it again with a fresh stand-in.
 
 One stand-in answers one conversation: one day of a person, one job of the assistant, or one day's
 questions for a judge. So a day needs one stand-in for the person and one for each request the
