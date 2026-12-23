@@ -59,3 +59,22 @@ class Rehearsal(TestCase):
             done, record = self.play(Path(top) / "a")
             self.assertTrue(done)
             self.assertEqual([what for what, held in score(record) if not held], [])
+
+    def test_who_is_asked_for_shorter_words_still_has_the_conversation(self):
+        asked = []
+
+        class Board:
+            client = "model"
+            open = lambda self, *_: f"t{len(asked) + 1}"
+
+            def ask(self, ticket, message):
+                asked.append((ticket, message))
+                return {"say": "Long.", "calls": []}
+        fresh = Bridge(Board(), "assistant", "x").start("The rules.", [])
+        fresh.say("The job.")
+        fresh.say("Shorter.")
+        self.assertEqual((asked[1], len(asked)), (("t1", "Shorter."), 2))
+        resumed = Bridge(Board(), "assistant", "x").start("The rules.", [])
+        resumed.recall("The job.", {"say": "Long.", "calls": []})
+        resumed.say("Shorter.")
+        self.assertRegex(asked[2][1], r"(?s)The rules\..*The job\..*YOUR REPLY\n.*Long\..*Shorter\.$")
