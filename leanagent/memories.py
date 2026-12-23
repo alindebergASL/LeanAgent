@@ -45,6 +45,10 @@ class Change:
     change: int = 0
     behind: bool = False   # whether something under the draft had read it, not just the draft's writer
 
+    def __iter__(self):
+        """The old words and the new: `was, now = change`."""
+        return iter((self.was, "\n".join(self.now) or "Taken back, and nothing stands in its place."))
+
 
 @dataclass(frozen=True)
 class Look:
