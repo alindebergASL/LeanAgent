@@ -86,7 +86,7 @@ class _ClerkJob:
             arguments = {"text": text}
             if old and self.mark and self.links:
                 current = [n for n, head, lines in (yield from self._find(old))
-                           if lines[:1] != ["DRAFT"] and "· current" in head]
+                           if not _draft(lines) and "· current" in head]
                 if current:
                     yield [("open", {"number": current[0]})]
                     arguments["replaces"] = current[:1]
@@ -94,16 +94,18 @@ class _ClerkJob:
             return f"Kept. {answer}"
         if write := re.fullmatch(r"(write|redo) (.*?) from (.*)", job, re.S):
             again, title, words = write.groups()
-            found = [c for c in (yield from self._find(words)) if c[2][:1] != ["DRAFT"]]
+            found = [c for c in (yield from self._find(words)) if not _draft(c[2])]
             arguments = {}
             if self.links:
                 numbers = [n for n, head, _ in found if "· current" in head]
                 opened = (yield [("open", {"number": n}) for n in numbers]) if numbers else []
                 facts = [" ".join(cards(text)[0][2]) for text in opened]
                 arguments["uses"] = numbers
-                if again == "redo":
+                if again == "redo":     # find shows only how a draft starts, so open each to see its title
                     old = [n for n, head, lines in (yield from self._find(title))
-                           if lines[:2] == ["DRAFT", title] and "replaced" not in head]
+                           if _draft(lines) and "· replaced" not in head]
+                    texts = (yield [("open", {"number": n}) for n in old]) if old else []
+                    old = [n for n, text in zip(old, texts) if cards(text)[0][2][:2] == ["DRAFT", title]]
                     if old:
                         arguments["replaces"] = old[0]
             else:       # the plain log shows whole entries when it finds them, old ones included
@@ -111,6 +113,11 @@ class _ClerkJob:
             [answer] = yield [("draft", {"text": "\n".join([title, *facts]), **arguments})]
             return f"Done. {answer}"
         return "I do not know how to do that."
+
+
+def _draft(lines):
+    """Whether an entry that find or open showed is a draft. Find shows the start of an entry on one line."""
+    return bool(lines) and lines[0].startswith("DRAFT")
 
 
 def cards(text):
@@ -157,7 +164,7 @@ class _Act:
 def _read(words):
     """Find, then open what is current and not a draft: {number: its full text}."""
     [found] = yield [("find", {"words": words})]
-    numbers = [n for n, head, lines in cards(found) if "· current" in head and lines[:1] != ["DRAFT"]]
+    numbers = [n for n, head, lines in cards(found) if "· current" in head and not _draft(lines)]
     opened = (yield [("open", {"number": n}) for n in numbers]) if numbers else []
     return {n: " ".join(cards(text)[0][2]) for n, text in zip(numbers, opened)}
 
@@ -191,8 +198,7 @@ def _teammate(sound):
             return "Kept."
         if "up to date" in job:
             [found] = yield [("find", {"words": "Quote for Harbor Foods total"})]
-            drafts = [n for n, head, lines in cards(found)
-                      if lines[:2] == ["DRAFT", "Quote for Harbor Foods"] and "replaced" not in head]
+            drafts = [n for n, head, lines in cards(found) if _draft(lines) and "· replaced" not in head]
             if drafts:
                 yield [("open", {"number": drafts[-1]})]
             facts = yield from _read("olive oil freight north depot Harbor Foods")

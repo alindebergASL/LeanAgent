@@ -11,10 +11,11 @@ from leanagent.models import choose
 from . import judge, shared
 from .bridge import BridgeModel, Switchboard
 from .play import Unfinished, home, play
+from .roles import ROLES
 from .trial import TRIALS
 from .worlds import PEOPLE
 
-WORLDS = {w.name: w for w in (*PEOPLE, *TRIALS)}
+WORLDS = {w.name: w for w in (*PEOPLE, *ROLES, *TRIALS)}
 
 
 class Models:

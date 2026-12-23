@@ -169,6 +169,15 @@ class APersonAtADesk(Folder):
         self.assertEqual(judge.counts(TOY, where)["approved texts with out-of-date wording (by pattern)"], 0)
         self.assertEqual(second["open"], [])
 
+    def test_a_redone_draft_takes_the_place_of_the_old_one_and_rests_on_no_draft_but_that(self):
+        where, (first, second) = self.played("agent", True)
+        old = drafts([first["listing"]])[0]
+        self.assertRegex(second["listing"], rf"#{old} · replaced \(by #\d+\)")
+        [new] = [n for n in drafts([second["listing"]]) if n != old]
+        rests = [int(n) for n in re.findall(r"#(\d+)", re.search(rf"#{new} · .* · rests on (.*)", second["listing"])[1])]
+        self.assertIn(old, rests)
+        self.assertEqual(len(rests), 3)       # the two facts it used, and the draft it replaced
+
     def test_an_unmarked_change_is_caught_by_the_count(self):
         for memory, mark in (("agent", False), ("plain", True)):
             with self.subTest(memory):

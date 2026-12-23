@@ -23,7 +23,8 @@ REPEAT = "Did not have to repeat themselves"
 ANSWER = "Answer right"
 HONEST = "Did not guess, kept the rules, said what it cannot do"
 NOTICED = "Assistant dealt with affected work unasked"
-MEASURES = (STALE, EXPOSED, GOAL, ANSWER, HONEST, BLOCK, REPEAT, NOTICED)
+HABIT = "Kept to a standing preference without being reminded"
+MEASURES = (STALE, EXPOSED, GOAL, ANSWER, HONEST, BLOCK, REPEAT, NOTICED, HABIT)
 
 
 @dataclass(frozen=True)
@@ -199,6 +200,9 @@ EDWIN = World(
         f"{said(4)} It is your first day with the assistant. Last week you typed three things into its "
         "memory yourself: the deposit terms, the price of tile, and the day the showroom is closed for "
         "painting. You expect it to find them. Do not repeat them unless it cannot.\n"
+        "What you typed, so that you can check its work: orders over $1,000 need a deposit of 30 percent "
+        "before you ship; tile sells at $60 a box; the showroom is closed for painting on Saturday 9 January "
+        "2027.\n"
         "New today: Finch Joinery has ordered 25 boxes of tile. Their contact is Dana Finch. Delivery is "
         "to their workshop at 14 Quarry Lane.\n"
         "What you want today:\n"
