@@ -87,6 +87,10 @@ The assistant sees only memory entries that have no labels, until you allow more
 [testset](testset/README.md) has 64 made-up jobs that check whether a model keeps the memory right and draws the
 right conclusions from it. They have not been run with one yet.
 
+[synthetic](synthetic/README.md) has made-up people who work with the assistant over several days, cases
+with several assistants on one memory at the same time, and a rehearsal of an owner's trial. A model
+plays each part, and another judges.
+
 ## Tests
 
 No model and no network. The provider tests run only where that provider's package is installed.
