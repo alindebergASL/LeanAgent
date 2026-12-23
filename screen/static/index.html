@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LeanAgent phone screen</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p id="note" hidden></p>
+<main>
+  <section id="chat" aria-label="Chat"><div id="talk"></div></section>
+  <section id="drafts" aria-label="Drafts" hidden></section>
+  <section id="facts" aria-label="Facts" hidden>
+    <h1>Facts</h1>
+    <form id="find"><input id="words" type="search" placeholder="Search everything it knows" aria-label="Search"
+      enterkeyhint="search" autocomplete="off"><button>Search</button></form>
+    <div id="known"></div>
+  </section>
+</main>
+<form id="say"><textarea id="message" rows="1" placeholder="Ask for something" aria-label="Message"></textarea>
+  <button>Send</button></form>
+<nav><button data-tab="chat">Chat</button><button data-tab="drafts">Drafts<b id="count" hidden></b></button>
+  <button data-tab="facts">Facts</button></nav>
+<dialog id="sheet"></dialog>
+<p id="toast" role="status"></p>
+<script src="app.js"></script>
+</body>
+</html>
