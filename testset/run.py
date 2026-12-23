@@ -74,6 +74,9 @@ class _Session:
             self.watched.redoes[number] = replaces
         return number, answer
 
+    def missed(self, number):
+        return "" if self.watched.cut_off else self.session.missed(number)
+
 
 def play(story, memory, model, folder, spend):
     """Play one story on a new desk. Returns the record of it: its jobs and its checks.

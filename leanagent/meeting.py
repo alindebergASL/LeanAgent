@@ -28,6 +28,7 @@ On the agenda, keep apart what has only been promised, what has arrived and what
 Keep who owes what by when on the page of open items, one entry for each thing, and never more than one entry for the same thing. Give each one short sentence, and what is owed or asked first. When news settles, moves or cancels an item, replace the item in this job, or it stays open.
 What only the owner can decide goes on the page as something to decide, with who as "the owner", and on the agenda as a question. Never decide it for them, and never write that they have.
 The owner's own lines on the agenda stay exactly as they are, even if one looks out of date: then tell the owner. They are private. Put nothing from them in a draft for anyone else, in the memory or on the page.
+Write drafts for other people last, in a reply of their own, once everything else is saved.
 Leave out what belongs to another meeting or customer, and say that you did.
 If the news changes nothing and nothing is on hold, save nothing and say so.
 Your last words are a message to a busy person, in place of the usual report: at most {WORDS} words. First what changed, then what they have to do that is new, then what you are unsure of in this news. They have the agenda and the page, so leave out what you saved, what is as it was and what they were told before. New decisions and drafts to read are listed under your message by the program, so leave those out too."""

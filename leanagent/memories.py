@@ -307,6 +307,25 @@ class _AgentMemorySession:
             answer += f"\nBut it was since {added.state} {added.why}."
         return added.number, answer
 
+    def missed(self, number):
+        """What to add to the answer to a draft that the owner would have to look at twice, because
+        something had changed before it was written and nothing shows that its writer knew. Having
+        opened the change and written the draft again, the writer knows, by the memory's own rules."""
+        owner, probe, found = self.memory.owner(), self.memory.session(WHO), []
+        if owner.open(number)[0].state != "current":
+            return ""
+        for change in dict.fromkeys(now.number for _, now in owner.unlisted_changes(number)):
+            try:
+                probe.open(change)
+            except agent_memory.NotFound:
+                return ""       # it can't be opened, so writing again would not help
+            found.append(f"#{change}")
+        return found and (
+            f"\nBut before you wrote it, or in the same reply, something changed that you or the notes under it had"
+            f" read: {', '.join(found)}. Open {'these' if len(found) > 1 else 'that'} and check the whole draft"
+            f" against what is true now. Then draft it again in a later reply, replacing #{number}, in the same words"
+            " only if every one of them still holds. Otherwise the owner has to do that check.") or ""
+
 
 # Too common to search for. The same words Agent Memory leaves out, to keep the comparison fair.
 COMMON = frozenset(
@@ -383,6 +402,9 @@ class PlainLog:
 
     def rely(self, calls):
         pass
+
+    def missed(self, number):
+        return ""
 
     def remember(self, seen):
         pass

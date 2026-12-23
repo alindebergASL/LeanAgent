@@ -625,5 +625,81 @@ class PlainLog(DeskCase):
                                 r"line 1 · .*Plan: 2 shipments$")
 
 
+class SeenBeforeWriting(DeskCase):
+    """A change made before a draft was written is shown to its writer, so that the owner need not check it."""
+
+    def setUp(self):
+        super().setUp()
+        self.price, self.van = (self.desk.memory.tell(t) for t in ("Tiles cost $12.", "The van is booked for Monday."))
+
+    def correct(self, old, text):
+        return self.desk.memory.memory.owner().add(text, [old]).number
+
+    def number(self, answer):
+        return int(re.search(r"#(\d+)", answer)[1])
+
+    def note(self):
+        """A note of an earlier job, whose writer had also read the price."""
+        self.desk.work("x", Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
+                                     [("add", {"text": "Ask Ann to load the van.", "uses": [self.van]})], "Done."))
+        [found] = [c.number for c in self.desk.memory.memory.owner().find("load the van") if c.author == "leanagent"]
+        return found
+
+    def test_a_change_under_a_note_is_cleared_by_opening_it_and_drafting_again(self):
+        note = self.note()
+        new = self.correct(self.price, "Tiles cost $14.")
+        draft = {"text": "Ann, please load the van.", "uses": [note]}
+        first, second = self.desk.work("x", Scripted(
+            [("open", {"number": note})], [("draft", draft)],
+            lambda a: (self.assertIn(f"had read: #{new}. Open that", a[0]), [("open", {"number": new})])[1],
+            lambda a: [("draft", {**draft, "replaces": self.first()})], "Done.")).drafts
+        self.assertEqual(self.desk.look(second).unlisted, ())
+        self.desk.approve(second)
+
+    def first(self):
+        return list(self.desk._drafts)[-1]
+
+    def test_without_opening_it_the_owner_is_asked_as_before(self):
+        note = self.note()
+        self.correct(self.price, "Tiles cost $14.")
+        draft = {"text": "Ann, please load the van.", "uses": [note]}
+        first, second = self.desk.work("x", Scripted(
+            [("open", {"number": note})], [("draft", draft)],
+            lambda a: [("draft", {**draft, "replaces": self.first()})], "Done.")).drafts
+        with self.assertRaises(ReviewFirst):
+            self.desk.approve(second)
+
+    def test_a_change_by_a_later_call_of_the_same_reply_is_shown_too(self):
+        plan = []
+        def together(a):
+            plan.append(self.number(a[0]))
+            return [("draft", {"text": "Ann, please load the van.", "uses": [self.van]}),
+                    ("add", {"text": "Bo brings the ramp.", "replaces": plan, "uses": []})]
+        first, second = self.desk.work("x", Scripted(
+            [("open", {"number": self.van}), ("add", {"text": "Bo owes the ramp.", "uses": []})][::-1], together,
+            lambda a: (self.assertIn("draft it again in a later reply", a[0]), [
+                ("draft", {"text": "Ann, please load the van.", "uses": [self.van], "replaces": self.first()})])[1],
+            "Done.")).drafts
+        self.assertEqual(self.desk.look(second).unlisted, ())
+
+    def test_a_change_after_the_draft_still_asks_the_owner(self):
+        model = Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
+                         [("draft", {"text": "Ann, please load the van.", "uses": [self.van]})],
+                         lambda a: (self.assertNotIn("But before", a[0]), "Done.")[1])
+        [draft] = self.desk.work("x", model).drafts
+        self.correct(self.price, "Tiles cost $14.")
+        with self.assertRaises(ReviewFirst):
+            self.desk.approve(draft)
+
+    def test_a_change_the_assistant_may_not_open_is_left_to_the_owner(self):
+        note = self.note()
+        self.desk.memory.memory.owner().add("Tiles cost $14, a secret.", [self.price], labels=["prices"])
+        model = Scripted([("open", {"number": note})], [("draft", {"text": "Ann, please load the van.", "uses": [note]})],
+                         lambda a: (self.assertNotIn("But before", a[0]), "Done.")[1])
+        [draft] = self.desk.work("x", model).drafts
+        with self.assertRaises(ReviewFirst):
+            self.desk.approve(draft)
+
+
 if __name__ == "__main__":
     unittest.main()

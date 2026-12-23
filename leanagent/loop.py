@@ -137,13 +137,19 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
             ended = reply.stopped or "done"
             break
         # Every call gets an answer, even at a limit, so that nothing asked for is lost.
-        fresh, results = [], [(c.id, "") for c in reply.calls]
+        fresh, notes, results = [], {}, [(c.id, "") for c in reply.calls]
         try:
             memory.rely([(c.name, c.arguments) for c in reply.calls])
             with memory.reply():
                 if files:
                     files.refresh()
-                results = [(c.id, call(c.name, c.arguments)) for c in reply.calls]
+                for at, c in enumerate(reply.calls):
+                    before = len(fresh)
+                    results[at] = (c.id, call(c.name, c.arguments))
+                    if c.name == "draft" and len(fresh) > before:
+                        notes[fresh[-1]] = at
+                for number, at in notes.items():    # only now, since a later call can change more
+                    results[at] = (results[at][0], results[at][1] + memory.missed(number))
                 # Half a correction would bring back a fact that is wrong, and free drafts with it.
                 done = {(c.name, not answer.startswith("Not done")) for c, (_, answer)
                         in zip(reply.calls, results)}
