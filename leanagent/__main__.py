@@ -7,7 +7,7 @@ import sys
 import unicodedata
 from datetime import date
 
-from .files import MARK as FILE
+from .files import GONE, MARK as FILE, PART
 from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
 from .models import choose
@@ -77,7 +77,7 @@ def _changes(changes, name=lambda change: ""):
         if c.change != last and name(c):
             lines.append(name(c))
         last = c.change
-        if c.was.startswith(FILE) and len(c.now) == 1 and c.now[0].startswith(FILE):
+        if c.was.startswith((FILE, PART)) and len(c.now) == 1 and c.now[0].startswith((FILE, PART, GONE)):
             lines += _file_change(c.was, c.now[0])
             continue
         lines += ["Before:", *_barred(c.was)]
@@ -95,14 +95,22 @@ def _changes(changes, name=lambda change: ""):
 
 def _file_change(was, now):
     """Only the lines that differ, since nobody would find them in two whole files."""
-    (name, *was), (_, *now) = was.split("\n"), now.split("\n")
-    lines = [f"The file {_visible(name.removeprefix(FILE))} changed:"]
+    gone, (name, *was), (_, *now) = now.startswith(GONE), was.split("\n"), now.split("\n")
+    lines = [f"The file {_visible(name.split(' ', 1)[1])} changed:"]
+    if gone:
+        return [*lines, "This is no longer in it:", *_barred("\n".join(was))]
     for tag, a, b, c, d in difflib.SequenceMatcher(None, was, now, False).get_opcodes():
         if tag != "equal":
-            for what, first, part in (("Before", a, was[a:b]), ("Now", c, now[c:d])):
-                lines += [f"{what}, from line {first + 1}:", *_barred("\n".join(part))] if part else [
-                    f"{what}: nothing here."]
+            for what, part in (("Before", was[a:b]), ("Now", now[c:d])):
+                lines += [f"{what}:", *_barred("\n".join(part))] if part else [f"{what}: nothing here."]
     return lines
+
+
+def _once(changes):
+    """Without the changes to a part of a file where the change to the whole file is there too."""
+    whole = {c.was.split("\n")[0].removeprefix(FILE) for c in changes if c.was.startswith(FILE)}
+    return tuple(c for c in changes
+                 if not c.was.startswith(PART) or c.was.split("\n")[0].removeprefix(PART) not in whole)
 
 
 def _together(changes):
@@ -116,15 +124,15 @@ def _together(changes):
 def listing(drafts):
     """What `drafts` prints: every draft with what it needs, then each change once."""
     drafts = list(drafts)
-    kinds = [(look, (look.changed, look.unlisted)) for _, look in drafts]
+    kinds = [(look, (_once(look.changed), _once(look.unlisted))) for _, look in drafts]
     every = {(c.source, c.change): c for _, kind in kinds for changes in kind for c in changes}
     names, users, parts = {}, {}, []
     for c in _together(every.values()):
         names.setdefault(c.change, f"change {len(names) + 1}")
     for number, look in drafts:
         lines = [_head(number, look), *_barred(look.text)]
-        for about, changes in (("Has to be done again, because of", look.changed),
-                               ("Changed since, and not on its list of sources:", look.unlisted)):
+        for about, changes in (("Has to be done again, because of", _once(look.changed)),
+                               ("Changed since, and not on its list of sources:", _once(look.unlisted))):
             if changes:
                 lines += _still(look, changes)
                 lines.append(f"{about} "
@@ -145,7 +153,7 @@ def review(first, desk="DESK"):
         f"NOT APPROVED YET. Draft #{first.number} may be out of date.", *_still(look, look.unlisted), "",
         "The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
         " draft's list of sources, so check whether the draft depends on it.",
-        *_changes(_together(look.unlisted)), "",
+        *_changes(_together(_once(look.unlisted))), "",
         "The whole draft:", *_barred(look.text), "",
         f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
         f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])

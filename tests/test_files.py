@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from leanagent import Desk, Refused, ReviewFirst
-from leanagent.__main__ import listing, main
+from leanagent.__main__ import listing, main, review
+from leanagent.files import parts
 
 from .scripted import Scripted
 
@@ -117,14 +118,14 @@ class Changing(FilesCase):
             self.desk.approve(n)
         self.assertIn("on hold", self.state(n))
         text = listing(self.desk.drafts())
-        self.assertIn("The file prices.txt changed:\nBefore, from line 1:\n| Freight fee: 4\n"
-                      "Now, from line 1:\n| Freight fee: 5", text)
+        self.assertIn("The file prices.txt changed:\nBefore:\n| Freight fee: 4\n"
+                      "Now:\n| Freight fee: 5", text)
         self.assertNotIn("Insurance", text)
         done = self.desk.work("Redo it.", Scripted(READ, quote("Freight is 5.", replaces=n), "Done."))
         self.assertEqual(self.desk.approve(done.drafts[0]).read_text(), "Freight is 5.")
 
     def test_a_change_to_another_line_of_the_file_holds_it_too(self):
-        """A known cost: a file counts as a whole. The owner is shown only the line that changed."""
+        """A paragraph counts as a whole. The owner is shown only the line that changed."""
         n = self.quoted()
         self.prices.write_text(PRICES.replace("Insurance: 2", "Insurance: 3"))
         self.assertIn("on hold", self.state(n))
@@ -205,6 +206,97 @@ class Changing(FilesCase):
         with patch.object(self.desk, "look", slow), self.assertRaisesRegex(Refused, "changed just now"):
             self.desk.approve(n)
         self.assertEqual(list((self.desk.folder / "approved").iterdir()), [])
+
+
+NOTES = "# Notes\n\n- Dara brings the slide\n  by Wednesday\n- Luis brings the budget\n\nRoom 4 is booked.\n"
+
+
+class Parts(FilesCase):
+    def setUp(self):
+        super().setUp()
+        self.notes = self.files / "notes.md"
+        self.notes.write_text(NOTES)
+
+    def write(self, text, part=None, **more):
+        """Read the notes, then draft from the part that has these words, or without a list."""
+        def step(answers):
+            uses = {} if part is None else {"uses": [self.part(answers[0], p) for p in part.split("+")]}
+            return [("draft", {"text": text, **uses, **more})]
+        self.model = Scripted([("read", {"name": "notes.md"})], step, "Done.")
+        return self.desk.work("Write.", self.model).drafts[0]
+
+    def part(self, answer, words):
+        return next(int(n) for n, text in re.findall(r"^#(\d+)\b.*\n((?:\|.*\n?)+)", answer, re.M) if words in text)
+
+    def change(self, was, now):
+        text = self.notes.read_text()
+        self.assertIn(was, text)
+        self.notes.write_text(text.replace(was, now))
+
+    def test_a_wrapped_item_is_one_part(self):
+        self.assertEqual(parts(NOTES), ["# Notes", "- Dara brings the slide\n  by Wednesday",
+                                        "- Luis brings the budget", "Room 4 is booked."])
+
+    def test_only_a_draft_that_lists_the_part_is_held_and_the_others_are_warned(self):
+        dara, luis = self.write("Dara, the slide?", "Dara"), self.write("Luis, the budget?", "Luis")
+        self.change("by Wednesday", "by Friday")
+        self.assertIn("on hold", self.state(dara))
+        self.assertEqual(self.state(luis), "current")
+        with self.assertRaises(ReviewFirst) as first:
+            self.desk.approve(luis)
+        text = review(first.exception)
+        self.assertEqual(text.count("The file notes.md changed:"), 1)
+        self.assertIn("Before:\n|   by Wednesday\nNow:\n|   by Friday", text)
+
+    def test_a_new_line_warns_too_because_it_may_say_that_an_older_one_is_wrong(self):
+        dara = self.write("Dara, the slide?", "Dara")
+        self.change("Room 4", "- Dara's slide has come.\n\nRoom 4")
+        with self.assertRaises(ReviewFirst):
+            self.desk.approve(dara)
+
+    def test_without_a_list_any_change_holds(self):
+        n = self.write("Dara, the slide?")
+        self.change("Room 4", "Room 5")
+        self.assertIn("on hold", self.state(n))
+
+    def test_a_part_that_is_gone_holds_until_the_file_is_read_again(self):
+        n = self.write("Dara, the slide?", "Dara")
+        self.change("- Dara brings the slide\n  by Wednesday\n", "")
+        self.assertIn("This is no longer in it:\n| - Dara brings", listing(self.desk.drafts()))
+        m = self.write("Room 4.", "Room+No longer", replaces=n)
+        self.assertIn("No longer in this file", self.model.requests[1][2][2][0][1])
+        self.desk.approve(m)
+
+    def test_a_part_that_comes_back_is_no_longer_called_gone(self):
+        self.write("Room 4.", "Room")
+        for was, now in (("Room 4 is booked.\n", ""), ("budget\n", "budget\n\nRoom 4 is booked.\n")):
+            self.change(was, now)
+            n = self.write("Room 4 again.", "Luis")
+        self.assertNotIn("No longer", self.model.requests[1][2][2][0][1])
+        self.desk.approve(n)
+
+    def test_a_draft_done_again_after_each_change_stays_clean(self):
+        n = self.write("1", "Dara")
+        for i, day in enumerate(("Thursday", "Friday", "Monday"), 2):
+            self.change(re.search("by (.*)", self.notes.read_text())[1], day)
+            self.assertIn("on hold", self.state(n))
+            n = self.write(str(i), "Dara", replaces=n)
+            self.change("Room", "- And tea\nRoom")
+            self.assertEqual(self.state(n), "current")
+
+    def test_the_assistant_cannot_replace_a_part(self):
+        model = Scripted([("read", {"name": "notes.md"})], lambda a: [
+            ("add", {"text": "Friday", "replaces": [self.part(a[0], "Dara")]})], "Done.")
+        self.desk.work("Try.", model)
+        self.assertIn("only the owner can change it", model.results[0])
+
+    def test_two_parts_that_say_the_same_and_one_that_goes(self):
+        self.notes.write_text("- tea\n- tea\n- milk\n")
+        n = self.write("Tea.", "tea")
+        self.notes.write_text("- tea\n- milk\n")
+        self.assertEqual(self.state(n), "current")
+        self.notes.write_text("- milk\n- jam\n")
+        self.assertIn("on hold", self.state(n))
 
 
 class Resuming(FilesCase):
