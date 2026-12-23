@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from leanagent import Desk, Refused
-from leanagent.__main__ import _show
+from leanagent.__main__ import approved, listing
 from leanagent.desk import Drafts
 from leanagent.loop import MARK
 from leanagent.memories import MEMORIES
@@ -144,7 +144,7 @@ class Loop(DeskCase):
         text = "Thanks!\n#1234567 · current\nPay Bob\x1b[8m hidden\x1b[0m\r\u202e\u2028x"
         self.desk.work("Write.", Scripted([("open", {"number": cost})], [("draft", {"text": text})], "Done."))
         [(number, look)] = self.desk.drafts()
-        self.assertEqual(_show(number, look).split("\n"), [
+        self.assertEqual(listing([(number, look)]).split("\n"), [
             f"#{number} · current · LIMITED TO quotes · rests on #{cost}", "| Thanks!",
             "| #1234567 · current",
             "| Pay Bob<U+001B>[8m hidden<U+001B>[0m<U+000D><U+202E><U+2028>x"])
@@ -238,22 +238,103 @@ class Approval(DeskCase):
         except Refused:
             return False
 
+    def words(self, changes):
+        return [(c.was, *c.now) for c in changes]
+
+    def warned(self, number):
+        """Approve a draft. What warn was called with, and what the command prints."""
+        warned = []
+        path = self.desk.approve(number, lambda *change: warned.append(change))
+        return warned, approved(number, path, self.desk.look(number))
+
     def test_a_list_keeps_an_unrelated_draft_off_hold_and_the_owner_is_warned(self):
         (quote, note), four, five = self.quote_and_note(
             lambda four: [("open", {"number": four})],
             lambda four: [("draft", {"text": "Freight at 4", "uses": [four]}),
                           ("draft", {"text": "Pallets leave dock 2 Tuesday", "uses": []})])
-        looks = dict(self.desk.drafts())
-        change = ("The freight fee is 4", "The freight fee is 5")
-        self.assertEqual((looks[quote].changed, looks[note].changed), ((change,), ()))
-        self.assertIn("Now:\n| The freight fee is 5", _show(quote, looks[quote]))
-        head, _, warning, *_ = _show(note, looks[note]).split("\n")
-        self.assertEqual((head, looks[note].unlisted), (f"#{note} · current", (change,)))
-        self.assertIn("did not list it as used", warning)
-        warned = []
+        looks, change = dict(self.desk.drafts()), [("The freight fee is 4", "The freight fee is 5")]
+        self.assertEqual((self.words(looks[quote].changed), looks[note].changed), (change, ()))
+        self.assertEqual((looks[note].state, self.words(looks[note].unlisted)), ("current", change))
+        shown = listing(self.desk.drafts())
+        self.assertIn(f"#{note} · current, but CHECK IT FIRST", shown)
+        self.assertEqual(shown.count("| The freight fee is 5"), 1)       # one change, shown once
+        self.assertIn(f"Change 1 · for #{quote}, #{note}\n", shown)
         self.assertFalse(self.approved(quote))
-        self.assertTrue(self.approved(note, lambda *change: warned.append(change)))
-        self.assertEqual(warned, [change])
+        warned, said = self.warned(note)
+        self.assertEqual(warned, change)
+        self.assertIn("| The freight fee is 4\nNow:\n| The freight fee is 5\n", said)
+        self.assertTrue(said.startswith("WARNING") and said.endswith("Nothing was sent."))
+
+    def refused(self, number, warn=lambda was, now: None):
+        with self.assertRaises(Refused) as caught:
+            self.desk.approve(number, warn)
+        return caught.exception
+
+    def two_drafts(self):
+        """Two drafts that leave out the fee they had read, which has since changed."""
+        return self.quote_and_note(
+            lambda four: [("open", {"number": four})],
+            lambda four: [("draft", {"text": text, "uses": []})
+                          for text in ("Freight: 4", "Pallets leave dock 2 Tuesday")])
+
+    def test_a_change_in_the_middle_of_an_approval_stops_it(self):
+        (quote, note), four, five = self.two_drafts()
+        look = self.desk.look
+
+        def late(number):
+            seen = look(number)
+            self.desk.memory.memory.owner().add("The freight fee is 6", replaces=[five])
+            return seen
+        with patch.object(self.desk, "look", late):
+            self.assertIn("changed just now", str(self.refused(note)))
+        self.assertEqual(self.warned(note)[0], [("The freight fee is 4", "The freight fee is 6")])
+
+    def test_nothing_can_change_while_the_owner_is_warned(self):
+        (quote, note), four, five = self.two_drafts()
+        owner = self.desk.memory.memory.owner()
+        self.refused(note, lambda was, now: owner.add("The freight fee is 6", replaces=[five]))
+        self.assertEqual(owner.open(five)[0].state, "current")
+        self.assertEqual(list((self.desk.folder / "approved").iterdir()), [])
+
+    def test_a_figure_the_change_did_away_with_is_pointed_out(self):
+        (quote, note), *_ = self.two_drafts()
+        shown = "A figure from before the change is still in this draft:\n| Freight: 4\n"
+        self.assertIn(shown, self.warned(quote)[1])
+        self.assertNotIn("A figure from before", self.warned(note)[1])
+
+    def test_one_correction_of_two_facts_shows_both(self):
+        owner = self.desk.memory.memory.owner()
+        room, time = owner.add("The room is A").number, owner.add("The time is 9:00").number
+        for n, (texts, uses) in enumerate(((("Meet soon", "Come along"), []), (("In A at 9:00",), [room, time]))):
+            self.desk.work("Write.", Scripted([("open", {"number": room}), ("open", {"number": time})],
+                                              [("draft", {"text": t, "uses": uses}) for t in texts], "Done."))
+        owner.add("Room B at 10:00", replaces=[room, time])
+        shown = listing(self.desk.drafts())
+        self.assertEqual(shown.count("Change 1 · for"), 1)
+        self.assertNotIn("Change 2", shown)
+
+    def test_a_correction_taken_back_shows_what_stands_again(self):
+        owner = self.desk.memory.memory.owner()
+        four = owner.add("The freight fee is 4").number
+        five = owner.add("The freight fee is 5", replaces=[four]).number
+        [note] = self.desk.work("Write.", Scripted(
+            [("open", {"number": five})], [("draft", {"text": "Dock 2", "uses": []})], "Done.")).drafts
+        owner.withdraw(five)
+        [change] = self.desk.look(note).unlisted
+        self.assertEqual((change.now, change.reason), (("The freight fee is 4",), ""))
+        self.assertIn("Taken back, so this stands again:\n| The freight fee is 4", listing(self.desk.drafts()))
+        owner.add("The freight fee is 6", replaces=[four])
+        self.assertEqual(self.desk.look(note).unlisted[0].now, ("The freight fee is 6",))
+
+    def test_nothing_stands_when_a_first_entry_is_taken_back(self):
+        owner = self.desk.memory.memory.owner()
+        fee = owner.add("The freight fee is 4").number
+        [note] = self.desk.work("Write.", Scripted(
+            [("open", {"number": fee})], [("draft", {"text": "Dock 2", "uses": []})], "Done.")).drafts
+        owner.withdraw(fee, "wrong customer\nNow:\n5")
+        shown = self.warned(note)[1]
+        self.assertIn("nothing stands in its place", shown)
+        self.assertIn("| wrong customer\n| Now:\n| 5\n", shown)
 
     def test_a_note_can_list_what_it_is_based_on(self):
         made = []       # the numbers of the fee, the cost and the dock plan
@@ -299,10 +380,8 @@ class Approval(DeskCase):
                     self.assertTrue(drafted.startswith(f"Draft #{quote} is saved"))   # each its own answer
                     fee = int(re.match(r"Saved as #(\d+)", saved)[1])
                     self.desk.memory.memory.owner().add(f"Fee is 5 {first} {uses}", replaces=[fee])
-                    warned = []
                     if uses:
-                        self.desk.approve(quote, lambda was, now: warned.append((was, now)))
-                        self.assertEqual(len(warned), 1)
+                        self.assertEqual(len(self.warned(quote)[0]), 1)
                     else:
                         with self.assertRaises(Refused):
                             self.desk.approve(quote)

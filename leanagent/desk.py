@@ -15,6 +15,22 @@ class Refused(Exception):
     """The draft was not approved, and why."""
 
 
+FIGURE = re.compile(r"\d+(?:[.,:/-]\d+)*")
+
+
+def figures(text):
+    """The numbers, prices, times and dates in a text, spelled one way: 1,000.00 is 1000."""
+    plain = lambda f: re.sub(r"(\.\d*?)0+$", r"\1", re.sub(r",(?=\d{3}\b)", "", f)).rstrip(".")
+    return {plain(f) for f in FIGURE.findall(text)}
+
+
+def still_said(text, change):
+    """The lines of a draft with a figure that the change did away with. Finding none proves
+    nothing: a total or a choice can rest on a figure without repeating it."""
+    gone = figures(change.was) - figures("\n".join(change.now))
+    return [line for line in text.split("\n") if figures(line) & gone]
+
+
 class Drafts:
     """The numbers of the drafts, one a line. A draft is in the memory before it is in here, so
     the desk first adds any that a job was stopped too early to add."""
@@ -91,11 +107,19 @@ class Desk:
         self._catch_up()
         for number in self._drafts:
             try:
-                look = self.memory.look(number)
+                look = self.look(number)
             except LookupError:
                 look = Look("missing from the memory", "")
-            state = f"approved; now {look.state}" if self._approved(number).exists() else look.state
-            yield number, replace(look, state=state, text=look.text.removeprefix(MARK))
+            if self._approved(number).exists():
+                look = replace(look, state=f"approved; now {look.state}")
+            yield number, look
+
+    def look(self, number):
+        """A Look at one draft, with the changes that the draft itself shows it has missed first."""
+        look = self.memory.look(number)
+        text = look.text.removeprefix(MARK)
+        return replace(look, text=text, unlisted=tuple(sorted(
+            look.unlisted, key=lambda c: not still_said(text, c))))
 
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"
@@ -103,6 +127,7 @@ class Desk:
     def approve(self, number, warn=lambda was, now: None):
         """Copy a draft into approved/, if everything it rests on still stands. Calls
         warn(was, now) for a change to something the model had read and did not list as used.
+        Nothing in the memory can change while it does.
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
@@ -113,7 +138,10 @@ class Desk:
         if path.exists():
             raise Refused(f"#{number} is already approved.")
         try:
-            with self.memory.release(number, warn) as text:
+            look = self.look(number)
+            with self.memory.release(number, look) as text:
+                for change in look.unlisted:
+                    warn(change.was, "\n".join(change.now) or "Taken back, and nothing stands in its place.")
                 part = path.with_suffix(".part")   # so half a draft never looks approved
                 part.write_text(text.removeprefix(MARK), encoding="utf-8")
                 part.rename(path)

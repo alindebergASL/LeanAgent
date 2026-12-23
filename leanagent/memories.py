@@ -11,11 +11,11 @@ A memory has:
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
                     this mark, oldest first, but not what was since withdrawn.
   look(number)      for the owner: a Look at one entry.
-  release(number, warn)
+  release(number, look)
                     for the owner: a `with` block that gives the text, or raises LookupError
-                    or PermissionError if the draft should not be used. Nothing in the
-                    memory changes until the block ends. Calls warn(was, now) with the words
-                    of anything the model had read, did not list, and has since changed.
+                    or PermissionError if the draft should not be used, or if what it had read
+                    and did not list has changed again since that Look. Nothing in the memory
+                    changes until the block ends.
 """
 import copy
 import json
@@ -33,12 +33,23 @@ WHO = "leanagent"
 
 
 @dataclass(frozen=True)
+class Change:
+    """One thing the writer had read, and what became of it."""
+    was: str
+    now: tuple = ()        # what stands in its place; empty if nothing does
+    reason: str = ""       # if it was taken back: the reason given
+    taken_back: bool = False
+    source: int = 0        # the number of what changed, and of the change itself
+    change: int = 0
+
+
+@dataclass(frozen=True)
 class Look:
     state: str
     text: str
     labels: tuple = ()     # the limits on who may see it
     rests_on: tuple = ()   # the entries it was based on
-    changed: tuple = ()    # if it is on hold: the words of each source that changed, was and now
+    changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
 
 
@@ -72,15 +83,42 @@ class AgentMemory:
     def look(self, number):
         owner = self.memory.owner()
         entry, _ = owner.open(number)
-        words = lambda changes: tuple((was.text, now.text) for was, now in changes)
+        held, current = entry.state == "on hold", entry.state == "current"
+        pairs = owner.unlisted_changes(number) if current else ()
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
-                    words(owner.why_held(number)) if entry.state == "on hold" else (),
-                    words(owner.unlisted_changes(number)) if entry.state == "current" else ())
+                    tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
+                    tuple(self._change(*pair) for pair in pairs))
+
+    def _change(self, was, now):
+        if now.state != "withdrawal":
+            return Change(was.text, (now.text,), "", False, was.number, now.number)
+        reason = "" if now.text == "No reason given." else now.text
+        return Change(was.text, tuple(self._standing(was.number)), reason, True,
+                      was.number, now.number)
+
+    def _standing(self, number):
+        """The words that stand now that this entry was taken back: what it had replaced, or
+        whatever has taken the place of that."""
+        owner, seen, todo, found = self.memory.owner(), {number}, [number], {}
+        while todo:
+            entry, _ = owner.open(todo.pop())
+            if entry.state in ("current", "on hold"):
+                found[entry.number] = entry.text
+                continue
+            after = [int(n) for n in re.findall(r"#(\d+)", entry.why)] if entry.state == "replaced" else ()
+            new = {*(after or entry.replaces)} - seen
+            seen |= new
+            todo += new
+        return [found[n] for n in sorted(found)]
 
     @contextmanager
-    def release(self, number, warn=lambda was, now: None):
-        with self.memory.owner().release(number, warn=lambda was, now: warn(was.text, now.text)) as text:
+    def release(self, number, look=None):
+        now = set()
+        with self.memory.owner().release(
+                number, warn=lambda was, change: now.add((was.number, change.number))) as text:
+            if look and now != {(c.source, c.change) for c in look.unlisted}:
+                raise PermissionError("Something it may rest on changed just now. Look at it again.")
             yield text
 
     def close(self):
@@ -204,7 +242,7 @@ class PlainLog:
         raise LookupError(f"There is no entry #{number}.")
 
     @contextmanager
-    def release(self, number, warn=None):
+    def release(self, number, look=None):
         yield self.look(number).text
 
 
