@@ -9,6 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import agent_memory
+
 from leanagent import Desk, Refused, ReviewFirst
 from leanagent.__main__ import listing, main, review
 from leanagent.desk import Drafts
@@ -200,6 +202,48 @@ class Loop(DeskCase):
         model = Scripted(lock, "Done.")
         self.assertEqual(self.desk.work("Write.", model).ended, "done")
         self.assertEqual(model.results, ["Not done. Memory is busy. Try again."])
+
+    def quote_on_hold(self):
+        """A quote at 4 after a correction to 5: the numbers of the 4, the 5 and the quote."""
+        number = lambda model: int(re.search(r"#(\d+)", model.results[-1])[1])
+        self.desk.work("Note.", four := Scripted([("add", {"text": "Freight is 4"})], "Done."))
+        four = number(four)
+        [quote] = self.desk.work("Quote.", Scripted(
+            [("open", {"number": four})], [("draft", {"text": "Quote at 4", "uses": [four]})], "Done.")).drafts
+        self.desk.work("Correct.", five := Scripted(
+            [("add", {"text": "Freight is 5", "replaces": [four]})], "Done."))
+        return four, number(five), quote
+
+    def test_half_a_correction_saves_nothing_and_frees_no_draft(self):
+        four, five, quote = self.quote_on_hold()
+        calls = [("draft", {"text": "Workshop", "uses": []}), ("withdraw", {"number": five}),
+                 ("add", {"text": "Freight is 6", "replaces": [five]})]
+        for order in (calls, calls[::-1]):
+            model = Scripted(order, "Done.")
+            outcome = self.desk.work("Correct.", model)
+            if order is calls:      # the 5 is gone by then, so it cannot be replaced
+                self.assertEqual(outcome.drafts, ())
+                self.assertTrue(all(r.startswith("Not done. Nothing") for r in model.results))
+                self.assertIn("There is no entry", model.results[2])
+                self.assertEqual([n for n, _ in self.desk.drafts()], [quote])
+            self.assertTrue(dict(self.desk.drafts())[quote].state.startswith("on hold"))
+
+    def test_a_job_stopped_inside_a_reply_leaves_nothing_of_it(self):
+        four, five, quote = self.quote_on_hold()
+        run = agent_memory.Session.add
+        with patch("agent_memory.Session.add", side_effect=lambda *a, **k: self.stop(run, *a, **k),
+                   autospec=True), self.assertRaises(KeyboardInterrupt):
+            self.desk.work("Correct.", Scripted(
+                [("draft", {"text": "Workshop", "uses": []}), ("withdraw", {"number": five}),
+                 ("add", {"text": "Freight is 6", "replaces": [four]})], "Done."))
+        self.assertEqual([n for n, _ in self.desk.drafts()], [quote])
+        self.assertTrue(dict(self.desk.drafts())[quote].state.startswith("on hold"))
+
+    @staticmethod
+    def stop(run, session, text, *rest, **named):
+        if text == "Freight is 6":
+            raise KeyboardInterrupt
+        return run(session, text, *rest, **named)
 
 
 class Approval(DeskCase):
