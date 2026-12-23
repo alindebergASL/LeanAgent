@@ -31,7 +31,7 @@ The owner's own lines on the agenda stay exactly as they are, even if one looks 
 Write drafts for other people last, in a reply of their own, once everything else is saved.
 Leave out what belongs to another meeting or customer, and say that you did.
 If the news changes nothing and nothing is on hold, save nothing and say so.
-Your last words are a message to a busy person, in place of the usual report: at most {WORDS} words. First what changed, then what they have to do that is new, then what you are unsure of in this news. They have the agenda and the page, so leave out what you saved, what is as it was and what they were told before. New decisions and drafts to read are listed under your message by the program, so leave those out too."""
+Your last words are a message to a busy person, in place of the usual report: at most {WORDS} words. First what changed, then what they have to do that is new, then what you are unsure of in this news. They have the agenda and the page, so leave out what you saved, what is as it was and what they were told before. New decisions, drafts to read and what is due today or overdue are listed under your message by the program, so leave those out too."""
 
 TOOLS = [{
     "name": "agenda", "description": "Save the whole agenda, in place of the last one.",
@@ -423,6 +423,7 @@ class Meeting:
             self._write()
             return self._report(f"{back}A check was given up: the model {done.ended}. These changes are not"
                                 " in the agenda:\n" + "\n".join(job["news"]))
+        first = "agenda" not in self.state["seen"]
         self._save(job=None, left=None, seen=sees, checked=job["at"], told=done.text)
         said, number = [back + done.text], self.number()
         if number is None:
@@ -437,13 +438,21 @@ class Meeting:
         if left := [i for i in items if i.number in job["named"] and not i.held]:
             said.append("Left as it was, though the news names them. Is it still open? "
                         + "; ".join(map(_item, left)))
-        if ask := [i for i in items if i.kind == "to decide" and i.number not in job["items"]]:
+        ask = [i for i in items if i.kind == "to decide" and i.number not in job["items"]]
+        if ask:
             said.append("For you to decide:\n" + "\n".join(f"- {_item(i)}" for i in ask))
+        today = now.date()
+        if due := [i for i in items if i.kind != "preference" and i.due and i.due <= today and i not in ask]:
+            said.append("Due today or overdue:\n" + "\n".join(f"- {_item(i)}" for i in due))
+        if first and self.state.get("private"):
+            said.append("Your own lines from the agenda before are not on this one. They are still in the old agenda.")
         if done.unsaved:
             said.append("NOT SAVED. The assistant tried these and never managed to:\n" + _barred("\n".join(done.unsaved)))
         agendas = self.desk.memory.marked(MARK + self.state["title"])
-        if new := [n for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]:
-            said.append("Drafts to read: " + ", ".join(f"#{n}" for n in new))
+        new = [(n, self.desk.look(n)) for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]
+        if new := [f"#{n} ({look.text.strip().split(chr(10))[0][:60]})" for n, look in new
+                   if not look.state.startswith(("replaced", "withdrawn"))]:
+            said.append("Drafts to read: " + ", ".join(new))
         return self._report("\n".join(said), always=True)
 
     def _report(self, text, quiet=False, always=False):
