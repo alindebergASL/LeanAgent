@@ -29,6 +29,8 @@ from datetime import datetime, timezone
 
 import agent_memory
 
+from .loop import MARK
+
 WHO = "leanagent"
 
 
@@ -41,6 +43,7 @@ class Change:
     taken_back: bool = False
     source: int = 0        # the number of what changed, and of the change itself
     change: int = 0
+    behind: bool = False   # whether something under the draft had read it, not just the draft's writer
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,7 @@ class Look:
     rests_on: tuple = ()   # the entries it was based on
     changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
+    unrelated: tuple = ()  # those of them that the writer had said do not matter to this draft
 
 
 class AgentMemory:
@@ -85,17 +89,34 @@ class AgentMemory:
         entry, _ = owner.open(number)
         held, current = entry.state == "on hold", entry.state == "current"
         pairs = owner.unlisted_changes(number) if current else ()
+        behind = self._behind(entry) if pairs else set()
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
                     tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
-                    tuple(self._change(*pair) for pair in pairs))
+                    tuple(self._change(was, now, (was.number, now.number) in behind)
+                          for was, now in pairs))
 
-    def _change(self, was, now):
+    def _behind(self, entry):
+        """The changes that something under this draft had read and did not list. An earlier
+        version of the draft is not under it: this one was written afresh."""
+        owner, found, seen, todo = self.memory.owner(), set(), set(), [entry]
+        while todo:
+            entry = todo.pop()
+            for number in set(entry.rests_on) - seen:
+                seen.add(number)
+                source, _ = owner.open(number)
+                if number in entry.replaces and source.text.startswith(MARK):
+                    todo.append(source)
+                else:
+                    found |= {(was.number, now.number) for was, now in owner.unlisted_changes(number)}
+        return found
+
+    def _change(self, was, now, behind=False):
         if now.state != "withdrawal":
-            return Change(was.text, (now.text,), "", False, was.number, now.number)
+            return Change(was.text, (now.text,), "", False, was.number, now.number, behind)
         reason = "" if now.text == "No reason given." else now.text
         return Change(was.text, tuple(self._standing(was.number)), reason, True,
-                      was.number, now.number)
+                      was.number, now.number, behind)
 
     def _standing(self, number):
         """The words that stand now that this entry was taken back: what it had replaced, or
@@ -117,7 +138,7 @@ class AgentMemory:
         now = set()
         with self.memory.owner().release(
                 number, warn=lambda was, change: now.add((was.number, change.number))) as text:
-            if look and now != {(c.source, c.change) for c in look.unlisted}:
+            if look and now != {(c.source, c.change) for c in (*look.unlisted, *look.unrelated)}:
                 raise PermissionError("Something it may rest on changed just now. Look at it again.")
             yield text
 

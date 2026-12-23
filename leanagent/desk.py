@@ -72,6 +72,8 @@ class Drafts:
 
     def __init__(self, path):
         self.path = path
+        # What the writer of a draft said does not matter to it.
+        self.unrelated = Lists(path.with_name("unrelated.jsonl"))
 
     def __iter__(self):
         lines = self.path.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -153,11 +155,17 @@ class Desk:
             yield number, look
 
     def look(self, number):
-        """A Look at one draft, with the changes that the draft itself shows it has missed first."""
+        """A Look with the changes sorted. One that the writer called unrelated does not need the
+        owner's eye, unless the draft repeats a figure from it or a note under the draft had read
+        it too. The same draft can be saved twice; then both have to have said so."""
         look = self.memory.look(number)
         text = look.text.removeprefix(MARK)
-        return replace(look, text=text, unlisted=tuple(sorted(
-            look.unlisted, key=lambda c: not still_said(text, c))))
+        said = self._drafts.unrelated.of(number)
+        aside = set.intersection(*map(set, said)) if said else set()
+        quiet = lambda c: c.source in aside and not c.behind and not still_said(text, c)
+        # First the changes that the draft itself shows it has missed.
+        loud = sorted((c for c in look.unlisted if not quiet(c)), key=lambda c: not still_said(text, c))
+        return replace(look, text=text, unlisted=tuple(loud), unrelated=tuple(filter(quiet, look.unlisted)))
 
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"

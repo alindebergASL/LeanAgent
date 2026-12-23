@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from leanagent import Desk, Refused, ReviewFirst
-from leanagent.__main__ import listing, main, review
+from leanagent.__main__ import approved, listing, main, review
 from leanagent.desk import Drafts
 from leanagent.loop import MARK
 from leanagent.memories import MEMORIES
@@ -278,11 +278,11 @@ class Approval(DeskCase):
             self.desk.approve(number, reviewed)
         return caught.exception
 
-    def two_drafts(self):
+    def two_drafts(self, **more):
         """Two drafts that leave out the fee they had read, which has since changed."""
         return self.quote_and_note(
             lambda four: [("open", {"number": four})],
-            lambda four: [("draft", {"text": text, "uses": []})
+            lambda four: [("draft", {"text": text, "uses": [], **{k: [four] for k in more}})
                           for text in ("Freight: 4", "Pallets leave dock 2 Tuesday")])
 
     def test_a_review_holds_for_one_draft_and_exactly_what_was_shown(self):
@@ -315,6 +315,44 @@ class Approval(DeskCase):
         shown = "A figure from before the change is still in this draft:\n| Freight: 4\n"
         self.assertIn(shown, review(self.stopped(quote)))
         self.assertNotIn("A figure from before", review(self.stopped(note)))
+
+    def test_what_the_writer_calls_unrelated_does_not_stop_an_approval_but_is_shown(self):
+        (quote, note), four, five = self.two_drafts(unrelated=True)
+        looks = dict(self.desk.drafts())
+        self.assertEqual((looks[note].unlisted, self.words(looks[note].unrelated)),
+                         ((), [("The freight fee is 4", "The freight fee is 5")]))
+        self.assertIn("| The freight fee is 5", approved(self.desk.approve(note), self.desk.look(note)))
+        # It said the same of the quote, but the quote has the old fee in it.
+        first = self.stopped(quote)
+        self.assertIn("A figure from before the change is still in this draft:\n| Freight: 4\n", review(first))
+
+    def test_calling_something_unrelated_never_lifts_a_hold(self):
+        for uses in ({}, {"uses": [0]}):
+            (note,), four, five = self.quote_and_note(
+                lambda four: [("open", {"number": four})],
+                lambda four: [("draft", {"text": f"Buy from Northfield {uses}", "unrelated": [four],
+                                         **{k: [four] for k in uses}})])
+            self.assertNotIsInstance(self.refused(note), ReviewFirst)
+
+    def test_a_draft_saved_twice_is_unrelated_only_to_what_both_said(self):
+        for first, second in ((True, False), (False, True)):
+            (note,), *_ = self.quote_and_note(
+                lambda four: [("open", {"number": four})],
+                lambda four: [("draft", {"text": f"Dock 2 {first}", "uses": [], "unrelated": [four] * said})
+                              for said in (first, second)])
+            self.stopped(note)
+
+    def test_a_note_under_the_draft_that_left_the_fee_out_still_asks(self):
+        def note(answers):
+            return [("add", {"text": "The landed cost is 104", "uses": []})]
+
+        def offer(answers):
+            cost = int(re.search(r"#(\d+)", answers[0])[1])
+            return [("draft", {"text": "Offer: 104", "uses": [cost], "unrelated": [fee]})]
+        fee = self.desk.memory.memory.owner().add("The freight fee is 4").number
+        [quote] = self.desk.work("Offer.", Scripted([("open", {"number": fee})], note, offer, "Done.")).drafts
+        self.desk.memory.memory.owner().add("The freight fee is 5", replaces=[fee])
+        self.stopped(quote)
 
     def test_one_correction_of_two_facts_shows_both(self):
         owner = self.desk.memory.memory.owner()
