@@ -1,10 +1,11 @@
 """The owner's command line."""
 import argparse
+import shlex
 import sqlite3
 import sys
 import unicodedata
 
-from .desk import Desk, Refused
+from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
 from .models import choose
 
@@ -23,7 +24,10 @@ def _parser():
     sub.add_argument("--tokens", type=int, default=300_000,
                      help="ask the model nothing more once this many are used")
     commands.add_parser("drafts", help="read every draft and see whether it still stands")
-    commands.add_parser("approve", help="approve one draft").add_argument("number", type=int)
+    sub = commands.add_parser("approve", help="approve one draft")
+    sub.add_argument("number", type=int)
+    sub.add_argument("--unchanged", metavar="CODE",
+                     help="approve it as it is, after reading the changes that came with this code")
     return parser
 
 
@@ -33,36 +37,92 @@ def _visible(text):
                    else f"<U+{ord(c):04X}>" for c in text)
 
 
-def _show(number, look):
-    """A heading, then the draft with a bar before every line, so that a draft cannot
-    contain what looks like another one."""
-    head = [f"#{number}", look.state]
+def _barred(text):
+    """A bar before every line, so that a text cannot contain what looks like a heading."""
+    return ["| " + line for line in _visible(text).split("\n")]
+
+
+def _head(number, look):
+    gone_out = look.state.startswith("approved")
+    alarm = (", but SOMETHING CHANGED" if gone_out else ", but CHECK IT FIRST") if look.unlisted else ""
+    head = [f"#{number}", look.state + alarm]
     if look.labels:
         head.append(f"LIMITED TO {', '.join(look.labels)}")
     if look.rests_on:
         head.append(f"rests on {', '.join(f'#{n}' for n in look.rests_on)}")
-    lines = [" · ".join(head), *_barred(look.text)]
-    for was, now in look.changed:
-        lines += _change("Check it against this change, which came after it was written.", was, now)
-    for was, now in look.unlisted:
-        lines += _change(UNLISTED, was, now)
-    return "\n".join(lines)
+    return " · ".join(head)
 
 
-def _barred(text):
-    return ["| " + line for line in _visible(text).split("\n")]
+def _still(look, changes):
+    """The lines of the draft that repeat a figure one of the changes did away with."""
+    said = {line: None for change in changes for line in still_said(look.text, change)}
+    if not said:
+        return []
+    return ["A figure from before the change is still in this draft:",
+            *(bar for line in said for bar in _barred(line))]
 
 
-def _change(about, was, now):
-    return [f"{about} Before:", *_barred(was), "Now:", *_barred(now)]
+def _changes(changes, name=lambda change: ""):
+    """Each correction once, with everything it changed."""
+    lines, last = [], None
+    for c in changes:
+        if c.change != last and name(c):
+            lines.append(name(c))
+        last = c.change
+        lines += ["Before:", *_barred(c.was)]
+        for now in c.now:
+            lines += ["Taken back, so this stands again:" if c.taken_back else "Now:", *_barred(now)]
+        if not c.now:
+            lines.append("Now: taken back, and nothing stands in its place.")
+        if c.reason:
+            lines += ["Reason given:", *_barred(c.reason)]
+    return lines
 
 
-UNLISTED = ("Note: the assistant had read something that has since changed, and did not list it as used in"
-            " this draft.")
+def _together(changes):
+    """The changes with those of one correction side by side, in the order they first come."""
+    first = {}
+    for c in changes:
+        first.setdefault(c.change, []).append(c)
+    return [c for group in first.values() for c in group]
 
 
-def _warn(was, now):
-    print("\n".join(_change(UNLISTED, was, now)))
+def listing(drafts):
+    """What `drafts` prints: every draft with what it needs, then each change once."""
+    drafts = list(drafts)
+    kinds = [(look, (look.changed, look.unlisted)) for _, look in drafts]
+    every = {(c.source, c.change): c for _, kind in kinds for changes in kind for c in changes}
+    names, users, parts = {}, {}, []
+    for c in _together(every.values()):
+        names.setdefault(c.change, f"change {len(names) + 1}")
+    for number, look in drafts:
+        lines = [_head(number, look), *_barred(look.text)]
+        for about, changes in (("Has to be done again, because of", look.changed),
+                               ("Changed since, and not on its list of sources:", look.unlisted)):
+            if changes:
+                lines += _still(look, changes)
+                lines.append(f"{about} "
+                             f"{', '.join(names[n] for n in names if n in {c.change for c in changes})}, below.")
+                for c in changes:
+                    users.setdefault(c.change, {})[f"#{number}"] = None
+        parts.append("\n".join(lines))
+    if every:
+        parts.append("\n".join(["WHAT CHANGED", *_changes(_together(every.values()), lambda c: (
+            f"{names[c.change].capitalize()} · for {', '.join(users[c.change])}"))]))
+    return "\n\n".join(parts)
+
+
+def review(first, desk="DESK"):
+    """What `approve` prints when it stops for a ReviewFirst."""
+    look, desk = first.look, shlex.quote(str(desk))
+    return "\n".join([
+        f"NOT APPROVED YET. Draft #{first.number} may be out of date.", *_still(look, look.unlisted), "",
+        "The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
+        " draft's list of sources, so check whether the draft depends on it.",
+        *_changes(_together(look.unlisted)), "",
+        "The whole draft:", *_barred(look.text), "",
+        f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
+        f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])
 
 
 def _run(args):
@@ -84,10 +144,14 @@ def _run(args):
             if done.ended != "done":
                 sys.exit(f"The job did not finish. It {_visible(done.ended)}.")
         case "drafts":
-            for number, look in desk.drafts():
-                print(_show(number, look) + "\n")
+            print(listing(desk.drafts()))
         case "approve":
-            print(f"Approved: {desk.approve(args.number, _warn)}. Nothing was sent.")
+            try:
+                path = desk.approve(args.number, args.unchanged)
+            except ReviewFirst as first:
+                print(review(first, args.desk))
+                sys.exit(3)
+            print(f"Approved: {path}. Nothing was sent.")
 
 
 def main():
