@@ -34,20 +34,18 @@ from .loop import MARK
 WHO = "leanagent"
 
 
-@dataclass(frozen=True)
-class Change:
-    """One thing the writer had read, and what became of it."""
-    was: str
-    now: tuple = ()        # what stands in its place; empty if nothing does
-    reason: str = ""       # if it was taken back: the reason given
-    taken_back: bool = False
-    source: int = 0        # the number of what changed, and of the change itself
-    change: int = 0
-    behind: bool = False   # whether something under the draft had read it, not just the draft's writer
+class Change(tuple):
+    """One thing the writer had read, and what became of it. It is the pair of the old words and
+    the new, and knows more: `now` holds each entry that stands in its place, or none; `reason` is
+    the one given if it was taken back; `source` and `change` are the numbers of the two entries;
+    `behind` is whether something under the draft had read it, not just the draft's writer."""
 
-    def __iter__(self):
-        """The old words and the new: `was, now = change`."""
-        return iter((self.was, "\n".join(self.now) or "Taken back, and nothing stands in its place."))
+    def __new__(cls, was, now=(), reason="", taken_back=False, source=0, change=0,
+                behind=False):
+        self = super().__new__(cls, (was, "\n".join(now) or "Taken back, and nothing stands in its place."))
+        self.was, self.now, self.reason, self.taken_back = was, tuple(now), reason, taken_back
+        self.source, self.change, self.behind = source, change, behind
+        return self
 
 
 @dataclass(frozen=True)
