@@ -63,13 +63,17 @@ def _still(look, changes):
 
 
 def _changes(changes, name=lambda change: ""):
-    """Each correction once, with everything it changed."""
+    """Each correction once, with everything it changed. Expects the changes of one correction
+    side by side, and shows what stands now once for all the old words it stands in for."""
     lines, last = [], None
-    for c in changes:
+    for i, c in enumerate(changes):
         if c.change != last and name(c):
             lines.append(name(c))
         last = c.change
         lines += ["Before:", *_barred(c.was)]
+        after = changes[i + 1] if i + 1 < len(changes) else None
+        if after and (after.change, after.now) == (c.change, c.now):
+            continue
         for now in c.now:
             lines += ["Taken back, so this stands again:" if c.taken_back else "Now:", *_barred(now)]
         if not c.now:

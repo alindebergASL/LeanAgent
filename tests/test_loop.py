@@ -360,15 +360,16 @@ class Approval(DeskCase):
         self.assertIn(shown, review(self.stopped(quote)))
         self.assertNotIn("A figure from before", review(self.stopped(note)))
 
-    def test_one_correction_of_two_facts_shows_both(self):
+    def test_one_correction_of_two_facts_is_one_change(self):
         owner = self.desk.memory.memory.owner()
         room, time = owner.add("The room is A").number, owner.add("The time is 9:00").number
-        for n, (texts, uses) in enumerate(((("Meet soon", "Come along"), []), (("In A at 9:00",), [room, time]))):
+        for texts, uses in ((("Meet soon", "Come along"), []), (("In A at 9:00",), [room, time])):
             self.desk.work("Write.", Scripted([("open", {"number": room}), ("open", {"number": time})],
                                               [("draft", {"text": t, "uses": uses}) for t in texts], "Done."))
         owner.add("Room B at 10:00", replaces=[room, time])
-        shown = listing(self.desk.drafts())
-        self.assertEqual(shown.count("Change 1 · for"), 1)
+        self.assertIn("Before:\n| The room is A\nBefore:\n| The time is 9:00\nNow:\n| Room B at 10:00",
+                      shown := listing(self.desk.drafts()))
+        self.assertEqual((shown.count("Change 1 · for"), shown.count("| Room B at 10:00")), (1, 1))
         self.assertNotIn("Change 2", shown)
 
     def test_a_correction_taken_back_shows_what_stands_again(self):
