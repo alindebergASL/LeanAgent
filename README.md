@@ -4,6 +4,9 @@ A small assistant that does a job for you, remembers what it learns, and writes 
 cannot send anything. When a fact changes, the drafts that rest on it can't be approved until
 they are redone.
 
+**This branch is an experiment:** the assistant can also [read one folder](#read-a-folder-experiment) and
+[go on with a job that stopped](#go-on-with-a-job-that-stopped-experiment).
+
 It is one [loop](leanagent/loop.py), five tools and [a few lines of instructions](leanagent/instructions.txt).
 Four tools belong to the memory (`find`, `open`, `add`, `withdraw`) and the fifth is `draft`.
 
@@ -44,6 +47,34 @@ the token limit, so also set a spending limit with the provider.
 The assistant sees only memory entries that have no labels, until you allow more:
 `agent-memory desk/memory.db allow leanagent plan quotes`.
 
+## Read a folder (experiment)
+
+```sh
+leanagent desk init --files FOLDER       # two more tools: files (the names) and read (one file)
+```
+
+- **A file that was read is an entry in the memory**, saved by the program and not by the assistant. When the
+  file is different later, the new text replaces that entry, so drafts based on it wait by the same rules as
+  after any correction. `drafts` and `approve` show only the lines that differ.
+- Files are compared when a job starts or goes on, at each reply, and when you run `drafts` or `approve`.
+  Only files that were read are compared. If the folder can't be reached, all of these stop and say so.
+- It reads plain text up to 50,000 characters: no PDF, Word or Excel, nothing hidden and no links.
+- **A file counts as a whole.** A change to any line holds every draft that lists the file, and a file that
+  was changed and changed back holds them too.
+- Every version that was read or noticed is kept in full in the memory, and what was read also in `desk/jobs/`.
+
+## Go on with a job that stopped (experiment)
+
+```sh
+leanagent desk resume                    # the jobs that stopped partway, and why
+leanagent desk resume JOB --model claude:MODEL
+```
+
+The conversation is rebuilt from the job's record and goes on, with today's date and rules and the model it was
+begun with. Calls that may or may not have been carried out are made again, which saves nothing twice. If a
+file or entry changed during the break, a draft from the old words waits. A job that read something since erased
+or closed to it can't go on. The limits on steps and tokens are for the whole job.
+
 ## What the model can't do
 
 - **Change your rules.** They are in a file no tool reaches, and the program puts them in every
@@ -53,8 +84,9 @@ The assistant sees only memory entries that have no labels, until you allow more
   doesn't read one as a fact. `drafts` puts a bar before every line and spells out hidden characters.
 - **Send or approve.** There is no tool for it. Approval is a command you run, and it checks again
   that everything the draft rests on still stands.
-- **Reach the files.** It has no shell and no file access. It gets to the memory only through the
-  memory's own commands, which is what makes the memory's rules hold.
+- **Reach the files.** It has no shell, and no file access except reading the one folder you name, if you
+  name one. It gets to the memory only through the memory's own commands, which is what makes the
+  memory's rules hold.
 - **Rewrite the record.** `desk/jobs/` keeps everything sent to and received from the model, enough to
   rebuild each request.
 
@@ -68,7 +100,6 @@ The assistant sees only memory entries that have no labels, until you allow more
 ## Limits
 
 - The conversation only grows. A very long job will hit a limit rather than tidy up after itself.
-- A job can't be paused and resumed. Its drafts and notes are kept, so start another job from those.
 - The assistant lists the entries a draft or note is based on, and a change to one of those puts it on hold.
   If it gives no list, everything it opened or saved in that job counts, so unrelated drafts are held too.
 - If it had read something that has since changed and did not list it, `approve` shows you the old and new

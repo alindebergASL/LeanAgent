@@ -9,6 +9,9 @@ A memory has:
                     the model wrote them all before it saw any of the answers. All of it is
                     saved when the block ends, or none of it if the block raises. It raises
                     loop.NotSaved if it could not start.
+                    A session also has `remember([(tool, answer), ...])`, for going on with a job:
+                    it takes in what the model was already told, or raises PermissionError if that
+                    includes something it may no longer see.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
                     this mark, oldest first, but not what was since withdrawn.
@@ -70,7 +73,7 @@ class AgentMemory:
             self.memory.owner().allow(WHO)
 
     def session(self, job):
-        return _AgentMemorySession(self.memory.session(WHO, job))
+        return _AgentMemorySession(self.memory, self.memory.session(WHO, job))
 
     def tell(self, text):
         return self.memory.owner().add(text).number
@@ -139,11 +142,30 @@ class _AgentMemorySession:
                 "description": "The numbers of all entries this text is based on, or [] for none. "
                                "Leave it out if you are not sure."}
 
-    def __init__(self, session):
-        self.session = session
+    def __init__(self, memory, session):
+        self.memory, self.session = memory, session
 
     def run(self, name, arguments):
         return agent_memory.run(self.session, name, arguments)
+
+    def remember(self, seen):
+        # What the job opened and saved is in the memory. Which changes its writer was shown is
+        # not, so open those again: the words are the same, and the model is about to be sent them.
+        owner, probe = self.memory.owner(), self.memory.session(WHO)
+        for number in {int(n) for _, answer in seen for n in re.findall(r"^#(\d+) · ", answer, re.M)}:
+            entry, _ = owner.open(number)
+            if entry.state in ("withdrawn", "withdrawal") and not entry.labels:
+                continue
+            try:
+                probe.open(number)
+            except agent_memory.NotFound:
+                raise PermissionError("This job has read something that was since erased or closed to it,"
+                                      " so it cannot go on. Start a new job.") from None
+        for tool, answer in seen:
+            shown = re.match({"open": r"#(\d+) · ", "read": r"#(\d+) · ",
+                              "add": r"(?:Saved|Already saved) as #(\d+)\."}.get(tool, r"(?!)"), answer)
+            if shown and owner.open(int(shown[1]))[0].state not in ("withdrawn", "withdrawal"):
+                self.session.open(int(shown[1]))
 
     @contextmanager
     def reply(self):
@@ -240,6 +262,9 @@ class PlainLog:
 
     def reply(self):
         return nullcontext()
+
+    def remember(self, seen):
+        pass
 
     def draft(self, text, replaces=None, uses=None):
         if not text.strip():

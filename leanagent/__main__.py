@@ -1,10 +1,12 @@
 """The owner's command line."""
 import argparse
+import difflib
 import shlex
 import sqlite3
 import sys
 import unicodedata
 
+from .files import MARK as FILE
 from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
 from .models import choose
@@ -16,13 +18,16 @@ def _parser():
     commands = parser.add_subparsers(dest="command", required=True)
     sub = commands.add_parser("init", help="make a new desk")
     sub.add_argument("--memory", choices=MEMORIES, default="agent")
-    sub = commands.add_parser("work", help="do one job; this is the only command that uses a model")
-    sub.add_argument("job")
-    sub.add_argument("--model", required=True, help="claude:MODEL or openai:MODEL")
-    sub.add_argument("--effort", help="how hard the model thinks, if it takes that setting")
-    sub.add_argument("--steps", type=int, default=40, help="most requests to the model")
-    sub.add_argument("--tokens", type=int, default=300_000,
-                     help="ask the model nothing more once this many are used")
+    sub.add_argument("--files", metavar="FOLDER", help="a folder the assistant may read")
+    for name, what in (("work", "do one job; only this and resume use a model"),
+                       ("resume", "go on with a job that stopped partway; with no name, list them")):
+        sub = commands.add_parser(name, help=what)
+        sub.add_argument("job", nargs="?" if name == "resume" else None)
+        sub.add_argument("--model", required=name == "work", help="claude:MODEL or openai:MODEL")
+        sub.add_argument("--effort", help="how hard the model thinks, if it takes that setting")
+        sub.add_argument("--steps", type=int, default=40, help="most requests to the model")
+        sub.add_argument("--tokens", type=int, default=300_000,
+                         help="ask the model nothing more once this many are used")
     commands.add_parser("drafts", help="read every draft and see whether it still stands")
     sub = commands.add_parser("approve", help="approve one draft")
     sub.add_argument("number", type=int)
@@ -70,6 +75,9 @@ def _changes(changes, name=lambda change: ""):
         if c.change != last and name(c):
             lines.append(name(c))
         last = c.change
+        if c.was.startswith(FILE) and len(c.now) == 1 and c.now[0].startswith(FILE):
+            lines += _file_change(c.was, c.now[0])
+            continue
         lines += ["Before:", *_barred(c.was)]
         after = changes[i + 1] if i + 1 < len(changes) else None
         if after and (after.change, after.now) == (c.change, c.now):
@@ -80,6 +88,18 @@ def _changes(changes, name=lambda change: ""):
             lines.append("Now: taken back, and nothing stands in its place.")
         if c.reason:
             lines += ["Reason given:", *_barred(c.reason)]
+    return lines
+
+
+def _file_change(was, now):
+    """Only the lines that differ, since nobody would find them in two whole files."""
+    (name, *was), (_, *now) = was.split("\n"), now.split("\n")
+    lines = [f"The file {_visible(name.removeprefix(FILE))} changed:"]
+    for tag, a, b, c, d in difflib.SequenceMatcher(None, was, now, False).get_opcodes():
+        if tag != "equal":
+            for what, first, part in (("Before", a, was[a:b]), ("Now", c, now[c:d])):
+                lines += [f"{what}, from line {first + 1}:", *_barred("\n".join(part))] if part else [
+                    f"{what}: nothing here."]
     return lines
 
 
@@ -131,22 +151,28 @@ def review(first, desk="DESK"):
 
 def _run(args):
     if args.command == "init":
-        Desk.init(args.desk, args.memory).close()
+        Desk.init(args.desk, args.memory, args.files).close()
         print(f"Ready. Write your rules in {args.desk}/rules.txt.")
         return
     desk = Desk(args.desk)
     match args.command:
-        case "work":
+        case "resume" if args.job is None:
+            for name, job, why in desk.unfinished():
+                print(f"{name} · {_visible(why)}\n" + "\n".join(_barred(job)))
+        case "work" | "resume":
+            if not args.model:
+                sys.exit("Name the model with --model, the one the job was begun with.")
             try:
                 model = choose(args.model, args.effort)
             except Exception as error:   # each provider raises its own kinds, such as no key
                 sys.exit(f"The model could not be used. {error}")
-            done = desk.work(args.job, model, steps=args.steps, tokens=args.tokens)
+            done = getattr(desk, args.command)(args.job, model, steps=args.steps, tokens=args.tokens)
             print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")
             if done.ended != "done":
-                sys.exit(f"The job did not finish. It {_visible(done.ended)}.")
+                sys.exit(f"The job did not finish. It {_visible(done.ended)}."
+                         f" See `resume` to go on with it.")
         case "drafts":
             print(listing(desk.drafts()))
         case "approve":

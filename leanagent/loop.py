@@ -25,6 +25,10 @@ DRAFT = {
 MARK = "DRAFT\n"
 
 
+RESUMED = ("This job was stopped partway and goes on now. Things may have changed since: before you"
+           " finish, look again at the files and entries you rely on.")
+
+
 class NotSaved(Exception):
     """Raised in or by a memory's reply(), which then saved nothing from the reply, and why."""
 
@@ -37,20 +41,25 @@ class Outcome:
     tokens: int
 
 
-def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000):
+def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000, files=None,
+         past=None):
     """Do one job.
 
     `model` starts a conversation (see models.py), `memory` is one job's session (see
     memories.py), `drafts` is the owner's list of drafts, and `record` is called with everything
     that goes to or comes from the model.
+    `files` is the folder it may read, if any (see files.py). `past` is what a job that stopped
+    partway had done: for each reply (raw, tokens, results), with None for results that were never
+    recorded. The limits are for the whole job, so they count what it used before.
     The rules reach the model from here, in every request. No tool can read or change them.
     """
     if steps < 1:
         raise ValueError("A job needs at least one step.")
     system = "\n\n".join([INSTRUCTIONS, "The owner's rules:\n" + (rules.strip() or "None yet."),
-                          memory.instructions, f"Today is {today}."])
-    tools = [*memory.tools, DRAFT]
-    record("start", model=model.name, system=system, tools=tools, job=job)
+                          memory.instructions, *([files.INSTRUCTIONS] if files else []),
+                          f"Today is {today}.", *([RESUMED] if past is not None else [])])
+    tools = [*memory.tools, DRAFT, *(files.TOOLS if files else [])]
+    record("start" if past is None else "resume", model=model.name, system=system, tools=tools, job=job)
     conversation, saved, used = model.start(system, tools), [], 0
 
     def call(name, arguments):
@@ -59,6 +68,11 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         text, replaces, uses = map(arguments.get, ("text", "replaces", "uses"))
         if name == "add" and (str(text).startswith(MARK) or _any_in(replaces, drafts)):
             return "Not done. That is a draft. Use draft to redo it, not add."
+        if files and name == "add" and files.owns(replaces):
+            return ("Not done. That is one of the owner's files, and only the owner can change it."
+                    " Save what you want to say about it without replaces.")
+        if files and name in ("files", "read"):
+            return files.run(name, arguments, lambda n: memory.run("open", {"number": n}))
         if name != "draft":
             return memory.run(name, arguments)
         if (arguments.keys() - {"text", "replaces", "uses"} or not isinstance(text, str)
@@ -75,17 +89,32 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
             fresh.append(number)
         return answer
 
-    ask, new = conversation.say, job
-    for step in range(1, steps + 1):
-        try:
-            reply = ask(new)
-        except Exception as error:   # each provider raises its own kinds
-            ended = f"failed: {type(error).__name__}: {error}"
-            text = ""
+    ask, new, pending, seen, step = conversation.say, job, None, [], 0
+    for raw, spent, results in past or ():
+        reply = conversation.recall(new, raw)
+        used += spent
+        if results is None:     # its calls may or may not have been carried out
+            pending = reply
             break
+        seen += [(c.name, answer) for c, (_, answer) in zip(reply.calls, results, strict=True)]
+        ask, new, step = conversation.answer, results, step + 1
+    if past:
+        memory.remember(seen)
+    if not pending and (step >= steps or used >= tokens):
+        raise ValueError(f"The job has already used {step} steps and {used:,} tokens. Allow it more.")
+    for step in range(step + 1, max(steps, step + 1) + 1):
+        if pending:             # doing these calls again saves nothing twice within one job
+            reply, pending = pending, None
+        else:
+            try:
+                reply = ask(new)
+            except Exception as error:   # each provider raises its own kinds
+                ended = f"failed: {type(error).__name__}: {error}"
+                text = ""
+                break
+            used += reply.tokens
+            record("reply", raw=reply.raw, tokens=reply.tokens)
         text = reply.text
-        used += reply.tokens
-        record("reply", raw=reply.raw, tokens=reply.tokens)
         if reply.stopped or not reply.calls:
             ended = reply.stopped or "done"
             break
@@ -93,6 +122,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         fresh, results = [], [(c.id, "") for c in reply.calls]
         try:
             with memory.reply():
+                if files:
+                    files.refresh()
                 results = [(c.id, call(c.name, c.arguments)) for c in reply.calls]
                 # Half a correction would bring back a fact that is wrong, and free drafts with it.
                 done = {(c.name, not answer.startswith("Not done")) for c, (_, answer)
@@ -110,8 +141,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                     drafts.add(number)
                     saved.append(number)
         record("results", results=results)
-        if step == steps or used >= tokens:
-            ended = "reached the step limit" if step == steps else "reached the token limit"
+        if step >= steps or used >= tokens:
+            ended = "reached the step limit" if step >= steps else "reached the token limit"
             break
         ask, new = conversation.answer, results
     record("end", ended=ended, tokens=used)
