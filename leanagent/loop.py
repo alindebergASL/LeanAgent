@@ -88,8 +88,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
             break
         # Every call gets an answer, even at a limit, so that nothing asked for is lost.
         with memory.reply():
-            answers = {i: call(reply.calls[i].name, reply.calls[i].arguments) for i in _order(reply.calls)}
-        results = [(c.id, answers[i]) for i, c in enumerate(reply.calls)]
+            results = [(c.id, call(c.name, c.arguments)) for c in reply.calls]
         record("results", results=results)
         if step == steps or used >= tokens:
             ended = "reached the step limit" if step == steps else "reached the token limit"
@@ -97,13 +96,6 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         ask, new = conversation.answer, results
     record("end", ended=ended, tokens=used)
     return Outcome(ended, text, tuple(saved), used)
-
-
-def _order(calls):
-    """Notes are saved before the first draft of the same reply, or the draft could use one and
-    not be held or warned about when it changes. All else is done, and answered, as it was given."""
-    first = next((i for i, c in enumerate(calls) if c.name == "draft"), len(calls))
-    return sorted(range(len(calls)), key=lambda i: (i >= first) + (i >= first and calls[i].name != "add"))
 
 
 def _any_in(numbers, drafts):

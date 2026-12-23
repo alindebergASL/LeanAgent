@@ -61,13 +61,14 @@ def to_read(folder):
         for check in record["checks"]:
             if "right" in check:
                 job = record["jobs"][check["job"] - 1]
-                drafts = [job["drafts"][i] for i in check.get("shows", range(len(job["drafts"])))]
+                drafts = [*job["drafts"], *job.get("earlier_drafts", ())]
+                drafts = [drafts[i] for i in check.get("shows", range(len(job["drafts"])))]
                 work = "\n\n".join([*(f"DRAFT:\n{d}" for d in drafts),
                                      *(f"SAVED NOTE:\n{n}" for n in job.get("notes", ())
                                        if check["measure"] == MARKED),
                                      f"REPLY:\n{job['reply']}"])
-                rows[check["id"]] = {"id": check["id"], "question": check["about"], "job": job["job"],
-                                     "work": work, "answer": ""}
+                rows[check["id"]] = {"id": check["id"], "question": check.get("ask", check["about"]),
+                                     "job": job["job"], "work": work, "answer": ""}
     path = folder / "to-read.csv"
     if path.exists():
         with open(path, encoding="utf-8", newline="") as f:

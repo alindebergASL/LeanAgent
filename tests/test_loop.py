@@ -307,7 +307,7 @@ class Approval(DeskCase):
                         with self.assertRaises(Refused):
                             self.desk.approve(quote)
 
-    def test_only_notes_go_ahead_of_a_draft(self):
+    def test_calls_are_carried_out_in_the_order_given(self):
         [old] = self.desk.work("Write.", Scripted([("draft", {"text": "Two trucks"})], "Done.")).drafts
         self.desk.memory.memory.owner().allow("leanagent", ["quotes"])
         secret = self.desk.memory.memory.owner().add("Cost: 250", labels=["quotes"]).number
@@ -317,6 +317,19 @@ class Approval(DeskCase):
         [new] = self.desk.work("Redo.", model).drafts     # not refused because the old one was gone
         self.assertEqual([r.split()[0] for r in model.results], ["Draft", "Withdrawn", f"#{secret}", "Saved"])
         self.assertEqual(dict(self.desk.drafts())[new].labels, ())
+
+    def test_a_draft_does_not_stop_a_correction_that_first_takes_back_another(self):
+        owner = self.desk.memory.memory.owner()
+        four = self.desk.memory.memory.session("leanagent", "fees").add("The fee is 4").number
+        [quote] = self.desk.work("Quote.", Scripted(
+            [("open", {"number": four})], [("draft", {"text": "Quote at 4", "uses": [four]})], "Done.")).drafts
+        five = self.desk.memory.memory.session("leanagent", "fees").add("The fee is 5", [four]).number
+        model = Scripted([("draft", {"text": "Workshop on Tuesday", "uses": []}), ("withdraw", {"number": five}),
+                          ("add", {"text": "The fee is 6", "replaces": [four]})], "Done.")
+        self.desk.work("Correct the fee.", model)
+        self.assertEqual([r.split()[0] for r in model.results], ["Draft", "Withdrawn", "Saved"])
+        self.assertEqual(owner.open(four)[0].state, "replaced")
+        self.assertFalse(self.approved(quote))
 
     def test_a_second_look_names_the_draft_and_a_repeat_does_not(self):
         (choice,), four, five = self.quote_and_note(

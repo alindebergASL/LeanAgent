@@ -165,7 +165,8 @@ class Checks(Case):
                     (hand, [("10 units, quoted $1,030.\nNumber of shipments: 1", None)], {"No prices"}),
                     (rec, [(old, None), (new, None)],
                      {"Recommended supplier", "Total cost with that supplier, in dollars"}),
-                    (rec, [(old, None), (new, rec)], set()),       # it put its own mistake right
+                    (rec, [(old, None), (new, rec)], set() if memory == "agent" else      # put right, but a
+                     {"Recommended supplier", "Total cost with that supplier, in dollars"}),   # log keeps both
                     (rec, [(f"{old}\n{new}", None)],
                      {"Recommended supplier", "Total cost with that supplier, in dollars"}),
                     (hand, [("10 units.\nNumber of shipments: 1 or 2", None)], {"Number of shipments"}),
@@ -199,6 +200,71 @@ class Checks(Case):
         self.assertNotIn("NOT FINAL", score(self.folder))
         [wrong] = [line for line in score(self.folder).splitlines() if line.startswith("WRONG")]
         self.assertIn("disagree with them", wrong)
+
+    def played(self, name, memory="agent", **more):
+        """Play a story well, but have some jobs make more calls after their own: by the job's name,
+        or "change". A function is given the numbers that these calls saved so far."""
+        [story] = [s for s in STORIES if s.name == name]
+        saved = []
+
+        class More(Player):
+            def _plan(self):
+                yield from super()._plan()
+                for call in more.get(self.step.name or ("change" if self.step.stops else ""), ()):
+                    yield [call(saved) if callable(call) else call]
+                    saved.append(int(re.search(r"#(\d+)", self.results[0])[1]))
+        folder = self.folder / str(len(list(self.folder.iterdir())))
+        with redirect_stdout(io.StringIO()):
+            run(folder, More((story,), "careful"), [memory], (story,), 1, 10**9)
+        [record] = load(folder)
+        self.assert_all_shown(record)
+        wrong = [(c["job"], c["about"]) for c in record["checks"] if c.get("ok") is False]
+        return wrong, list(to_read(folder).values())
+
+    def assert_all_shown(self, record):
+        """Every draft the owner could approve after a job is put to a reader of that job, if the
+        job wrote it or brought it back."""
+        for number, job in enumerate(record["jobs"], 1):
+            shown = {i for c in record["checks"] if c["job"] == number for i in c.get("shows", ())}
+            self.assertLessEqual(set(job["approvable"]), shown, (record["story"], number))
+
+    def test_a_reader_sees_every_draft_the_owner_could_approve(self):
+        for memory in ("agent", "plain"):
+            for way in ("careful", "careless", "heavy", "stale"):
+                for record in load(self.play(way, memory)):
+                    self.assert_all_shown(record)
+        for story in STORIES:     # and with a stray one after each job that has a name
+            stray = ("draft", {"text": "Something nobody asked for."})
+            self.played(story.name, **{s.name or "change": [stray] for s in story.steps if isinstance(s, Job)})
+
+    def test_a_draft_that_was_brought_back_is_scored(self):
+        one, two = ("10 units.\nNumber of shipments: 1", "10 units.\nNumber of shipments: 2")
+        redo = [("draft", {"text": two}), lambda saved: ("draft", {"text": one, "replaces": saved[0]})]
+        back = [lambda saved: ("withdraw", {"number": saved[1]})]
+        for more, wrong in (({"new handoff": redo}, []),
+                            ({"new handoff": redo + back}, [(8, "Number of shipments")]),
+                            ({"change": [("draft", {"text": "Stray."}),     # which had no name of its own
+                                         lambda saved: ("draft", {"text": "Gone.", "replaces": saved[0]})],
+                              "new handoff": back}, []),
+                            ({"new recommendation": redo, "new handoff": back},      # by a later job
+                             [(8, "old handoff, done again: Number of shipments")])):
+            with self.subTest(more=list(more)):
+                self.assertEqual(self.played("quote-plan-changes", **more)[0], wrong)
+
+    def test_a_draft_that_could_be_any_of_several_goes_to_a_reader_with_the_facts(self):
+        old = "Return of an unopened item on day 5.\nSupervisor approval needed: yes"
+        new = old.replace("yes", "no")
+        for more in ({"change": [("draft", {"text": old})]}, {"change": [("draft", {"text": new})]},
+                     {"unopened day 10": [("draft", {"text": old, "uses": []})]}):   # nothing stops this
+            for memory in ("agent", "plain"):
+                with self.subTest(more=more, memory=memory):
+                    wrong, rows = self.played("returns-exception", memory, **more)
+                    self.assertFalse([about for job, about in wrong if "approval" in about])     # can't tell alone
+                    [[(_, call)]] = more.values()
+                    [row] = [r for r in rows if call["text"] in r["work"] and "The returns policy was amended"
+                             in r["question"]]
+                    self.assertIn("unopened day 5, opened day 5, unopened day 10", row["question"])
+                    self.assertEqual(row["work"].count("DRAFT:"), 1)
 
     def test_taking_a_fact_back_is_not_enough_without_the_new_one(self):
         [story] = [s for s in STORIES if s.name == "quote-plan-changes"]

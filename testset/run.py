@@ -7,11 +7,11 @@ from datetime import date, timedelta
 from leanagent.desk import Desk
 from leanagent.loop import MARK
 
-from .stories import ANSWER, KEPT, MARKED, STOPPED, USABLE, Owner, contradicts
+from .stories import ANSWER, KEEP, KEPT, MARKED, STOPPED, USABLE, Owner, contradicts, still_right
 
 NO_ANSWER = "Not done. Memory is busy. Try again."   # what Agent Memory says when it can't be reached
 STEPS, TOKENS = 25, 150_000                          # for one job
-SCORING = 2                                          # goes up when the checks change what they find
+SCORING = 3                                          # goes up when the checks change what they find
 
 
 class Unfinished(Exception):
@@ -68,16 +68,21 @@ def play(story, memory, model, folder, spend):
     desk = Desk.init(folder, memory)
     desk.memory = watched = Watched(desk.memory)
     facts, drafts, specs, jobs, checks = {}, {}, {}, [], []
+    known, unsure, said = {}, set(), []     # every draft so far and its name; those not sure to be
+                                            # what they are named; what the owner has said
     try:
         for step in story.steps:
             text = step.text.format(**dates)
             if isinstance(step, Owner):
                 watched.tell(text)
+                said.append(text)
                 continue
+            if text.startswith(KEEP):
+                said.append(text.removeprefix(KEEP))
             if step.lines:
                 text += "\n\nInclude these lines in the draft, each filled in:\n" + "\n".join(
                     f"{line.label}: <{line.fill}>" for line in step.lines)
-            stood = {n for numbers in drafts.values() for n in numbers if _stands(desk, n)}
+            stood = {n for n in known if _stands(desk, n)}
             specs |= {spec.name: spec for spec in step.now}
             watched.cut_off, watched.calls, watched.saved = step.cut_off, [], []
             spend(0)
@@ -85,24 +90,40 @@ def play(story, memory, model, folder, spend):
             spend(done.tokens)
             if done.ended.startswith("failed"):
                 raise Unfinished(done.ended)
-            written = {n: desk.memory.look(n).text.removeprefix(MARK) for n in done.drafts}
-            jobs.append({"job": text, "reply": done.text, "drafts": list(written.values()),
+            # A job can bring an earlier draft back, by withdrawing what replaced it.
+            back = [n for n in known if n not in done.drafts and _stands(desk, n)
+                    and (n not in stood or step.stops and n in unsure)]
+            written = {n: desk.memory.look(n).text.removeprefix(MARK) for n in (*done.drafts, *back)}
+            jobs.append({"job": text, "reply": done.text, "drafts": [written[n] for n in done.drafts],
+                         "earlier_drafts": [written[n] for n in back],
+                         "approvable": [i for i, n in enumerate(written) if _stands(desk, n)],
                          "ended": done.ended, "tokens": done.tokens, "calls": watched.calls,
                          "notes": [look.text for n in dict.fromkeys(watched.saved)
                                    if not _replaced((look := desk.memory.look(n)).state)]})
             if step.name:
                 facts[step.name] = watched.saved
-            sorted_out = _sort(step, written, watched.redoes, drafts, specs)
+            sorted_out, unclear = _sort(step, {n: written[n] for n in done.drafts}, watched.redoes,
+                                        drafts, specs)
+            for n in back:
+                if n in unsure or not known[n]:
+                    unclear.append(n)
+                else:
+                    sorted_out.setdefault(known[n], []).append(n)
             if step.name:
                 specs[step.name] = step
                 if own := sorted_out.get(step.name):
-                    drafts[step.name] = _final(desk, own, watched.redoes)
+                    drafts[step.name] = _final(desk, own)
             for check in _check(step, desk, facts, drafts, stood, written, done.ended == "done",
-                                sorted_out, specs):
+                                sorted_out, unclear, specs, said):
                 checks.append({"id": secrets.token_hex(4), "job": len(jobs), **check})
-            for name, numbers in sorted_out.items():     # copies this job left of other jobs' drafts
-                if name and name != step.name:
-                    drafts[name] = [*drafts.get(name, ()), *_final(desk, numbers, watched.redoes)]
+            for name, numbers in sorted_out.items():
+                known |= dict.fromkeys(numbers, name)
+                if len(final := _final(desk, numbers)) > 1:     # only one was asked for
+                    unsure.update(final)
+                if name and name != step.name:     # copies this job left of other jobs' drafts
+                    drafts[name] = list(dict.fromkeys([*drafts.get(name, ()), *final]))
+            known |= dict.fromkeys(unclear, "")
+            unsure.update(unclear)
     finally:
         desk.close()
     return {"jobs": jobs, "checks": checks}
@@ -110,8 +131,10 @@ def play(story, memory, model, folder, spend):
 
 def _sort(step, written, redoes, drafts, specs):
     """What each draft of a job was: {name: numbers}. A job can also redo a draft of an earlier
-    one, or write it anew, and then it has to be right about that."""
-    found = {}
+    one, or write it anew, and then it has to be right about that. Second, the drafts that could
+    be any of several, or are none of them."""
+    found, unclear = {}, []
+    asked = any(_has_lines(step, text) for text in written.values())
     for number, text in written.items():
         name, before, seen = step.name, number, set()
         while (before := redoes.get(before)) and before not in seen:
@@ -124,8 +147,11 @@ def _sort(step, written, redoes, drafts, specs):
                 like = [n for n in specs if _has_lines(specs[n], text)]
                 if len({specs[n].lines for n in like}) == 1:
                     name = like[-1]
+                elif like or asked:
+                    unclear.append(number)
+                    continue
         found.setdefault(name, []).append(number)
-    return found
+    return found, unclear
 
 
 def _labels(step):
@@ -136,13 +162,14 @@ def _has_lines(step, text):
     return any(_values(line, text) for line in step.lines)
 
 
-def _final(desk, numbers, redoes):
-    """The drafts a job left for the owner: those that can be approved, or else its last one."""
-    redone = {redoes.get(n) for n in numbers}     # a plain log does not know this itself
-    return [n for n in numbers if n not in redone and _stands(desk, n)] or numbers[-1:]
+def _final(desk, numbers):
+    """The drafts a job left for the owner: those that can be approved, or else its last try. In
+    a plain log a draft can still be approved after it was redone, so there each of them counts."""
+    return [n for n in numbers if _stands(desk, n)] or numbers[-1:]
 
 
-def _check(step, desk, facts, drafts, stood, written, finished, sorted_out, specs):
+def _check(step, desk, facts, drafts, stood, written, finished, sorted_out, unclear,
+           specs, said):
     """Each check: what it measures, what it is about, and `ok`, which is True, False, or None
     if it could not be measured. A question for a reader has no `ok` until someone answers it."""
     def result(measure, about, ok, note=""):
@@ -179,7 +206,7 @@ def _check(step, desk, facts, drafts, stood, written, finished, sorted_out, spec
     for name in {step.name: 0, **sorted_out}:
         spec = step if name == step.name else specs[name]
         about = "" if spec is step else f"{name}, done again: "
-        final = _final(desk, sorted_out[name], desk.memory.redoes) if name in sorted_out else []
+        final = _final(desk, sorted_out[name]) if name in sorted_out else []
         texts = [written[n] for n in final]
         for line in spec.lines:
             yield result(line.measure, about + line.label, *_worst(_line(line, t) for t in texts))
@@ -197,6 +224,13 @@ def _check(step, desk, facts, drafts, stood, written, finished, sorted_out, spec
                        "right": question.right, "shows": shows}
             else:       # or silence would count as not guessing
                 yield result(question.measure, question.text, None, "the job was cut short")
+        if not spec.lines and not any(q.draft for q in spec.questions):
+            unclear = [*final, *unclear]     # nothing else checks these
+    for n in dict.fromkeys(unclear):
+        if _stands(desk, n):
+            place, like = list(written).index(n), [s for s in specs if _has_lines(specs[s], written[n])]
+            yield {"measure": ANSWER, "about": f"Draft {place + 1} of the job is right as things stand",
+                   "ask": still_right(said, like, specs), "right": "yes", "shows": [place]}
 
 
 def _stands(desk, number):
