@@ -90,6 +90,14 @@ or closed to it can't go on. The limits on steps and tokens are for the whole jo
 - **Rewrite the record.** `desk/jobs/` keeps everything sent to and received from the model, enough to
   rebuild each request.
 
+## Experiment: a page of open items
+
+Only on this branch. An `add` can put an entry on a page that every later job starts with: what is
+owed, by whom and by when, decisions still to be made, and the owner's preferences. The page is worked out
+from the memory each time ([page.py](leanagent/page.py)), and `leanagent desk page` prints it. An item leaves
+when it is replaced or withdrawn. Entries with a label are never on it. What it does and does
+not do is measured by `python -m experiments.page_of_open_items`, free, with made-up data.
+
 ## Swap a part
 
 - **Model:** a class of about thirty lines in [models.py](leanagent/models.py). Claude and OpenAI are there.

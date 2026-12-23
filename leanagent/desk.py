@@ -172,7 +172,7 @@ class Desk:
                 if event["event"] == "results":
                     past[-1] = (*past[-1][:2], event["results"])
             return work(start["job"], model, self.memory.session(name), self._drafts, rules,
-                        today or date.today().isoformat(), record, files=self.files, past=past, **limits)
+                        today or date.today().isoformat(), record, files=self.files, past=past, page=start.get("page", ""), **limits)
 
     @contextmanager
     def _record(self, name, again=False):

@@ -9,9 +9,12 @@ A memory has:
                     the model wrote them all before it saw any of the answers. All of it is
                     saved when the block ends, or none of it if the block raises. It raises
                     loop.NotSaved if it could not start.
-                    A session also has `remember([(tool, answer), ...])`, for going on with a job:
-                    it takes in what the model was already told, or raises PermissionError if that
-                    includes something it may no longer see.
+                    `page(today)` is the page of open items as text, or "" without one, and
+                    `rely(calls)` is told of the calls of a reply before they are carried out.
+                    For going on with a job, `page_again(text)` gives back the page it began with, and
+                    `remember([(tool, answer), ...])` takes in what the model was already told. Both raise
+                    PermissionError if that includes something it may no longer see.
+  page(today)       for the owner: the same page, as text.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
                     this mark, oldest first, but not what was since withdrawn.
@@ -34,6 +37,7 @@ from datetime import datetime, timezone
 
 import agent_memory
 
+from . import page
 from .loop import NotSaved
 
 WHO = "leanagent"
@@ -73,7 +77,22 @@ class AgentMemory:
             self.memory.owner().allow(WHO)
 
     def session(self, job):
-        return _AgentMemorySession(self.memory, self.memory.session(WHO, job))
+        return _AgentMemorySession(self.memory, self.memory.session(WHO, job), self.items)
+
+    def items(self):
+        """What belongs on the page. An entry with a limit never does: whatever is on the page is
+        in front of every job, and a job that saw it would pass its limit on to all it writes."""
+        owner, found = self.memory.owner(), []
+        for card in owner.find(page.MARK, count=1_000_000_000):
+            if card.state in ("current", "on hold") and card.text.startswith(page.MARK[:len(card.text) - 1]):
+                entry, _ = owner.open(card.number)
+                item = page.read(entry.number, entry.text, entry.state == "on hold")
+                if item and not entry.labels:
+                    found.append(item)
+        return found
+
+    def page(self, today):
+        return page.render(self.items(), today)[0]
 
     def tell(self, text):
         return self.memory.owner().add(text).number
@@ -141,18 +160,86 @@ class _AgentMemorySession:
                 "type": "array", "items": {"type": "integer"},
                 "description": "The numbers of all entries this text is based on, or [] for none. "
                                "Leave it out if you are not sure."}
+            tool["input_schema"]["properties"]["page"] = page.FIELD
 
-    def __init__(self, memory, session):
-        self.memory, self.session = memory, session
+    def __init__(self, memory, session, items):
+        self.memory = memory
+        self.session, self._items, self._shown = session, items, {}
+
+    def page(self, today):
+        text, shown = page.render(self._items(), today)
+        self._shown = {item.number: item for item in shown}
+        return text
+
+    def page_again(self, text):
+        numbers = [int(n) for n in re.findall(r"^\| #(\d+) · ", text, re.M)]
+        self._still_allowed(numbers)
+        entries = [self.memory.owner().open(n)[0] for n in numbers]
+        self._shown = {e.number: item for e in entries if (item := page.read(e.number, e.text))}
+        return text
+
+    def rely(self, calls):
+        """The job has read the page without opening anything, so nothing would record what rests on
+        it. An item counts as opened once the job writes something that lists it or names its person.
+        Not before: then every draft would rest on the whole page."""
+        for name, arguments in calls:
+            if name not in ("add", "draft") or not isinstance(arguments, dict):
+                continue
+            text, uses = str(arguments.get("text")), arguments.get("uses")
+            for number, item in list(self._shown.items()):
+                if page.mentioned(item, text) or isinstance(uses, list) and number in uses:
+                    del self._shown[number]
+                    try:
+                        self.session.open(number)
+                    except agent_memory.NotFound:
+                        raise NotSaved(f"Nothing in this reply was saved or read. #{number} was on the page "
+                                       "and has been withdrawn since, so check this against that.") from None
 
     def run(self, name, arguments):
-        return agent_memory.run(self.session, name, arguments)
+        if name == "add" and isinstance(arguments, dict):
+            try:
+                arguments = self._placed(arguments)
+            except ValueError as error:
+                return f"Not done. {error}"
+        answer = agent_memory.run(self.session, name, arguments)
+        if name == "withdraw" and not answer.startswith("Not done"):
+            self._shown.pop(int(arguments["number"]), None)
+        return answer
+
+    def _placed(self, arguments):
+        """The arguments of an add, with the heading for the page put before the text."""
+        place, arguments = arguments.get("page"), {k: v for k, v in arguments.items() if k != "page"}
+        text, replaces = arguments.get("text"), arguments.get("replaces")
+        if place is None:
+            on_page = {item.number for item in self._items()}
+            if isinstance(replaces, list) and on_page & {n for n in replaces if type(n) is int}:
+                raise ValueError("That replaces something on the page. Say in `page` how it stands now, "
+                                 "or give kind off if it is finished.")
+            if str(text).startswith(page.MARK + " ·"):
+                raise ValueError("Leave the heading out of the text and use `page`.")
+            return arguments
+        if not isinstance(place, dict) or place.keys() - {"kind", "who", "due"}:
+            raise ValueError("`page` takes a kind, and who and due if there are any.")
+        if place.get("kind") != page.OFF and isinstance(text, str) and text.strip():
+            arguments["text"] = page.heading(place.get("kind"), place.get("who", ""),
+                                             place.get("due", "")) + "\n" + text
+        return arguments
 
     def remember(self, seen):
         # What the job opened and saved is in the memory. Which changes its writer was shown is
         # not, so open those again: the words are the same, and the model is about to be sent them.
+        self._still_allowed({int(n) for _, answer in seen for n in re.findall(r"^#(\d+) · ", answer, re.M)})
+        owner = self.memory.owner()
+        for tool, answer in seen:
+            told = {"open": r"\A#(\d+) · ", "read": r"^#(\d+) · ",
+                    "add": r"\A(?:Saved|Already saved) as #(\d+)\."}.get(tool)
+            for n in re.findall(told, answer.split("\n\nAround it:\n")[0], re.M) if told else ():
+                if owner.open(int(n))[0].state not in ("withdrawn", "withdrawal"):
+                    self.session.open(int(n))
+
+    def _still_allowed(self, numbers):
         owner, probe = self.memory.owner(), self.memory.session(WHO)
-        for number in {int(n) for _, answer in seen for n in re.findall(r"^#(\d+) · ", answer, re.M)}:
+        for number in numbers:
             entry, _ = owner.open(number)
             if entry.state in ("withdrawn", "withdrawal") and not entry.labels:
                 continue
@@ -161,11 +248,6 @@ class _AgentMemorySession:
             except agent_memory.NotFound:
                 raise PermissionError("This job has read something that was since erased or closed to it,"
                                       " so it cannot go on. Start a new job.") from None
-        for tool, answer in seen:
-            shown = re.match({"open": r"#(\d+) · ", "read": r"#(\d+) · ",
-                              "add": r"(?:Saved|Already saved) as #(\d+)\."}.get(tool, r"(?!)"), answer)
-            if shown and owner.open(int(shown[1]))[0].state not in ("withdrawn", "withdrawal"):
-                self.session.open(int(shown[1]))
 
     @contextmanager
     def reply(self):
@@ -262,6 +344,15 @@ class PlainLog:
 
     def reply(self):
         return nullcontext()
+
+    def page(self, today):
+        return ""
+
+    def page_again(self, text):
+        return ""
+
+    def rely(self, calls):
+        pass
 
     def remember(self, seen):
         pass

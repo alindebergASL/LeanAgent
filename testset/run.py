@@ -38,6 +38,13 @@ class _Session:
         self.watched, self.session = watched, session
         self.instructions, self.tools = session.instructions, session.tools
 
+    def page(self, today):
+        return "" if self.watched.cut_off else self.session.page(today)
+
+    def rely(self, calls):
+        if not self.watched.cut_off:
+            self.session.rely(calls)
+
     def run(self, name, arguments):
         answer = NO_ANSWER if self.watched.cut_off else self.session.run(name, arguments)
         self.watched.calls.append([name, arguments, answer])

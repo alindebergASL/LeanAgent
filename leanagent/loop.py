@@ -42,7 +42,7 @@ class Outcome:
 
 
 def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000, files=None,
-         past=None):
+         past=None, page=""):
     """Do one job.
 
     `model` starts a conversation (see models.py), `memory` is one job's session (see
@@ -50,7 +50,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     that goes to or comes from the model.
     `files` is the folder it may read, if any (see files.py). `past` is what a job that stopped
     partway had done: for each reply (raw, tokens, results), with None for results that were never
-    recorded. The limits are for the whole job, so they count what it used before.
+    recorded, and `page` is the page it began with. The limits are for the whole job, so they count
+    what it used before.
     The rules reach the model from here, in every request. No tool can read or change them.
     """
     if steps < 1:
@@ -59,7 +60,12 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                           memory.instructions, *([files.INSTRUCTIONS] if files else []),
                           f"Today is {today}.", *([RESUMED] if past is not None else [])])
     tools = [*memory.tools, DRAFT, *(files.TOOLS if files else [])]
-    record("start" if past is None else "resume", model=model.name, system=system, tools=tools, job=job)
+    # A job that goes on is sent the page it began with, since its past replies were about that.
+    page = memory.page(today) if past is None else memory.page_again(page)
+    record("start" if past is None else "resume", model=model.name, system=system, tools=tools, job=job,
+           page=page)
+    # With the job and not with the rules: a model wrote what is on it.
+    job = f"{page}\n\nThe job:\n{job}" if page else job
     conversation, saved, used = model.start(system, tools), [], 0
 
     def call(name, arguments):
@@ -121,6 +127,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         # Every call gets an answer, even at a limit, so that nothing asked for is lost.
         fresh, results = [], [(c.id, "") for c in reply.calls]
         try:
+            memory.rely([(c.name, c.arguments) for c in reply.calls])
             with memory.reply():
                 if files:
                     files.refresh()
