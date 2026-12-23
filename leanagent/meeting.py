@@ -8,6 +8,7 @@ program works out what they changed, and turns down any agenda that loses one of
 import fcntl
 import hashlib
 import json
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,15 +18,18 @@ from .files import parts
 from .loop import MARK, Outcome
 
 BANNER = "> LeanAgent: "     # starts the program's own lines at the top of agenda.md
+WORDS = 80                   # what a message to the owner should take
+MOST = 100                   # words from which the assistant has to say it again, shorter
 
-INSTRUCTIONS = """You keep one agenda current for a meeting. It is for the owner alone.
+INSTRUCTIONS = f"""You keep one agenda current for a meeting. It is for the owner alone.
 agenda TEXT USES: save the whole agenda, in place of the last one. In uses, list every part, entry and item it relies on.
 On the agenda, keep apart what has only been promised, what has arrived and what the owner has approved. Arriving is not being approved. Take out what was withdrawn.
-Keep who owes what by when on the page of open items, one entry for each thing, and never more than one entry for the same thing. When news settles, moves or cancels an item, replace the item in this job, or it stays open.
+Keep who owes what by when on the page of open items, one entry for each thing, and never more than one entry for the same thing. Give each one short sentence, and what is owed or asked first. When news settles, moves or cancels an item, replace the item in this job, or it stays open.
 What only the owner can decide goes on the page as something to decide, with who as "the owner", and on the agenda as a question. Never decide it for them, and never write that they have.
 The owner's own lines on the agenda stay exactly as they are, even if one looks out of date: then tell the owner. They are private. Put nothing from them in a draft for anyone else, in the memory or on the page.
 Leave out what belongs to another meeting or customer, and say that you did.
-If the news changes nothing and nothing is on hold, save nothing and say so. In your last words, give only what changed and what the owner has to do."""
+If the news changes nothing and nothing is on hold, save nothing and say so.
+Your last words are a message to a busy person, in place of the usual report: at most {WORDS} words. First what changed, then what they have to do that is new, then what you are unsure of in this news. They have the agenda and the page, so leave out what you saved, what is as it was and what they were told before. New decisions and drafts to read are listed under your message by the program, so leave those out too."""
 
 TOOLS = [{
     "name": "agenda", "description": "Save the whole agenda, in place of the last one.",
@@ -128,6 +132,7 @@ class Meeting:
             "seen": {"files": old["seen"]["files"] if old else {}},   # what the last check dealt with
             "left": None,                                 # what a check that was given up had to look at
             "job": None,                                  # the check at work: its name and what it looks at
+            "told": "",                                   # the assistant's last message to the owner
             "checked": None, "down": None, "said": ""}
         self._save()
 
@@ -219,6 +224,14 @@ class Meeting:
             read = [n for n in self._changes(number) if n in self.session.read]
             uses, more = [*dict.fromkeys([*uses, *read])], {"replaces": number}
         return "draft", {"text": self.state["title"] + text, "uses": uses, **more}
+
+    def shorter(self, text):
+        """What to answer to last words that are too long for the owner, or "" if they will do."""
+        words = len(text.split())
+        return self.tools and words > MOST and (
+            f"The owner has not been sent that: it is {words} words. Say it again in at most {WORDS}, with only what "
+            "changed and what is new for them to do. If something has to go, keep what they could get wrong "
+            "without you.") or ""
 
     def _unmerged(self, number):
         """Whether the agenda was written before an edit of the owner's, and so is without it."""
@@ -380,6 +393,8 @@ class Meeting:
             said.append("These lines on it are the owner's own:\n" + _barred("\n".join(s["kept"])))
         if s["cut"]:
             said.append("The owner took these out:\n" + _barred("\n".join(s["cut"])))
+        if s.get("told"):
+            said.append("What the owner was told last time:\n" + _barred(s["told"]))
         if news:
             said.append("What is different in the files since the last check. Read a file before you rely on "
                         "it:\n" + "\n".join(news))
@@ -406,7 +421,7 @@ class Meeting:
             self._write()
             return self._report(f"{back}A check was given up: the model {done.ended}. These changes are not"
                                 " in the agenda:\n" + "\n".join(job["news"]))
-        self._save(job=None, left=None, seen=sees, checked=job["at"])
+        self._save(job=None, left=None, seen=sees, checked=job["at"], told=done.text)
         said, number = [back + done.text], self.number()
         if number is None:
             said.append("NO AGENDA was written.")
@@ -421,7 +436,7 @@ class Meeting:
             said.append("Left as it was, though the news names them. Is it still open? "
                         + "; ".join(map(_item, left)))
         if ask := [i for i in items if i.kind == "to decide" and i.number not in job["items"]]:
-            said.append("For you to decide: " + "; ".join(map(_item, ask)))
+            said.append("For you to decide:\n" + "\n".join(f"- {_item(i)}" for i in ask))
         if done.unsaved:
             said.append("NOT SAVED. The assistant tried these and never managed to:\n" + _barred("\n".join(done.unsaved)))
         agendas = self.desk.memory.marked(MARK + self.state["title"])
@@ -458,8 +473,13 @@ class Meeting:
 
 
 def _item(item):
+    """An item in one line. Of something to decide that is the question, wherever in the text it is."""
+    text, asks = item.text, [x for x in re.split(r"(?<=[.?!]) ", item.text) if x.endswith("?")]
+    if item.kind == "to decide" and asks:
+        text = asks[-1]
     due = f", due {_day(item.due)}" if item.due else ""
-    return f"#{item.number} {item.who}{due}: {item.text}"
+    who = "" if item.kind == "to decide" else f" {item.who}"
+    return f"#{item.number}{who}{due}: " + (text if len(text) <= page.LINE else text[:page.LINE].rstrip() + "…")
 
 
 def _barred(text):

@@ -351,6 +351,45 @@ class Trouble(MeetingCase):
         self.assertGreater(at, 10)
 
 
+class Telling(MeetingCase):
+    def test_last_words_that_are_too_long_are_asked_for_again_once(self):
+        long = "word " * 101
+        report = self.check(READ, agenda("- Slide: promised by Mei"), long, "Mei promised the slide.")
+        self.assertEqual(report.text, "Mei promised the slide.")
+        self.assertIn("it is 101 words", self.model.history[-2])
+        (self.files / "new.txt").write_text("Room 4.")
+        self.assertEqual(self.check(long, long).text, long)      # then the owner gets what there is
+        (self.files / "new.txt").write_text("Room 5.")
+        self.assertEqual(self.check(long, steps=1).text, long)   # so too at a limit
+        self.assertEqual(self.desk.work("Tidy up.", Scripted(long)).text, long)     # and in any other job
+
+    def test_a_check_that_broke_off_there_goes_on_from_the_long_words(self):
+        def lost(_):
+            raise ConnectionError("lost")
+        self.assertIn("did not finish", self.check(READ, agenda("- Slide: Mei"), "word " * 101, lost).text)
+        self.assertEqual(self.check("Mei promised the slide.").text, "Mei promised the slide.")
+
+    def test_the_assistant_is_shown_what_the_owner_was_told_last(self):
+        self.check(READ, agenda("- Slide: promised by Mei"), "Mei promised the slide.")
+        (self.files / "new.txt").write_text("Room 4.")
+        self.check("Room 4 is news.")
+        self.assertIn("told last time:\n| Mei promised the slide.", self.model.history[0])
+        self.now = UNTIL
+        self.check()
+        self.meeting.begin("Review", UNTIL + timedelta(days=7), UNTIL)
+        self.check("Nothing.")
+        self.assertNotIn("told last time", self.model.history[0])
+
+    def test_a_new_decision_is_told_as_its_question(self):
+        ask = lambda text: [("add", {"text": text, "uses": [], "page": {"kind": "to decide", "who": "the owner"}})]
+        report = self.check(READ, ask("Mei sent the slide at 11.05 and it is not approved. Do you approve it? It came early."),
+                            ask("Choose a room. " + "It matters. " * 30), agenda("- Slide: here"), "The slide is here.")
+        first, second = report.text.split("For you to decide:\n")[1].split("\n")
+        self.assertRegex(first, r"^- #\d+: Do you approve it\?$")
+        self.assertRegex(second, r"^- #\d+: Choose a room\. It matters\.")
+        self.assertLess(len(second), 220)
+
+
 class NextWeek(MeetingCase):
     def test_what_is_owed_carries_over_and_the_owners_lines_do_not(self):
         self.check(READ, lambda a: [("add", {"text": "Budget.", "uses": [part(a, "Luis")], "page": {

@@ -69,6 +69,8 @@ leanagent desk done NUMBER "It came."        # take something off the list yours
 - One desk keeps one meeting's agenda and reads one folder, so another customer needs another desk.
 - If the news names somebody who owes something and the assistant leaves the item as it was, you are asked whether it
   is still open. It goes by names, so news that names nobody is missed.
+- After each check you get a short message: what changed and what you have to do. If the assistant's part is over 100
+  words it is asked once to say it in 80, which takes one more request. The long version stays in `desk/jobs/`.
 - `python -m experiments.meeting_week` plays a made-up week with scripted replies, free. `experiments/meeting_run.py`
   plays the same week with a model as the assistant, and says how to rehearse that without one.
 - `synthetic/` here is only the part of the made-up users test that this run needs, copied from its own branch.
