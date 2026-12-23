@@ -72,11 +72,19 @@ def _changes(changes, name=lambda change: ""):
         last = c.change
         lines += ["Before:", *_barred(c.was)]
         after = changes[i + 1] if i + 1 < len(changes) else None
-        if after and (after.change, after.now) == (c.change, c.now):
+        if after and (after.change, after.stands) == (c.change, c.stands):
             continue
-        for now in c.now:
-            lines += ["Taken back, so this stands again:" if c.taken_back else "Now:", *_barred(now)]
-        if not c.now:
+        for now in c.stands:
+            if now.state == "current":
+                lines += ["Taken back, so this stands now:" if c.taken_back else "Now:", *_barred(now.text)]
+            else:
+                lines += [("Taken back. What it had replaced" if c.taken_back else "What replaced it")
+                          + " is itself on hold, so this is not settled:", *_barred(now.text)]
+                for deeper in now.because:
+                    lines += ["It is on hold because this changed. Before:", *_barred(deeper.was),
+                              "Now:" if all(s.state == "current" for s in deeper.stands) else
+                              "Now, but on hold as well:", *_barred(deeper[1])]
+        if not c.stands:
             lines.append("Now: taken back, and nothing stands in its place.")
         if c.reason:
             lines += ["Reason given:", *_barred(c.reason)]
@@ -102,7 +110,8 @@ def listing(drafts):
     for number, look in drafts:
         lines = [_head(number, look), *_barred(look.text)]
         for about, changes in (("Has to be done again, because of", look.changed),
-                               ("Changed since, and not on its list of sources:", look.unlisted)):
+                               ("Changed since it was approved:" if look.state.startswith("approved") else
+                                "Changed since, and not on its list of sources:", look.unlisted)):
             if changes:
                 lines += _still(look, changes)
                 lines.append(f"{about} "
@@ -145,6 +154,9 @@ def _run(args):
             print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")
+            if done.unsaved:
+                print("\n".join(["NOT SAVED. The assistant tried these and never managed to:",
+                                 *(bar for what in done.unsaved for bar in _barred(what))]))
             if done.ended != "done":
                 sys.exit(f"The job did not finish. It {_visible(done.ended)}.")
         case "drafts":
