@@ -28,6 +28,7 @@ REPLY_WAIT = 500     # seconds one `reply` or `wait` waits for the next message
 UNTAKEN = 600        # a request that nobody picks up in this time fails
 UNANSWERED = 1500    # so does one that was picked up and not answered
 LINGER = 20          # after a reply with no calls: how long the worker waits for more
+PAGE = 20000         # characters of one message a worker is shown at once; its shell cuts off near 30,000
 
 HOW = """HOW THIS WORKS
 You are standing in for a language model behind an API, in a test with made-up data. Below are the
@@ -48,6 +49,8 @@ EOF
 - Give every command a timeout of 600000 ms, because an answer can take minutes. If its output tells you
   to wait, run the command it names. If a command is cut off or prints nothing, run:
   python3 {client} wait {ticket}
+- A long message comes in parts. Each part but the last ends with the command for the next one. Read
+  every part before you reply.
 Run no other commands, read no files, and use none of your other tools.
 """
 
@@ -66,7 +69,7 @@ class Switchboard:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.path = str(self.folder / "sock")
         self.client = str(self.folder / "model")
-        Path(self.client).write_text(CLIENT.format(sock=self.path), encoding="utf-8")
+        Path(self.client).write_text(CLIENT.format(sock=self.path, page=PAGE), encoding="utf-8")
         self.changed = threading.Condition()
         self.tickets, self.workers, self.over = {}, {}, False
         self.deadline = time.monotonic() + minutes * 60
@@ -302,10 +305,53 @@ class _Conversation:
 # The worker's command, written into the run folder as `model`. It stands alone, so that it
 # runs with any Python 3 and nothing installed.
 CLIENT = r"""#!/usr/bin/env python3
-import json, socket, sys
+import json, os, socket, sys
 
 SOCK = {sock!r}
 USE = "Use: model take SEAT NAME | model reply TICKET | model say TICKET | model wait TICKET"
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = {page}
+
+
+def parts(text):
+    # The text cut at line ends into parts that a worker's shell shows whole.
+    found, part = [], ""
+    for line in text.splitlines(keepends=True):
+        if part and len(part) + len(line) > PAGE:
+            found.append(part)
+            part = ""
+        while len(line) > PAGE:
+            found.append(line[:PAGE])
+            line = line[PAGE:]
+        part += line
+    return found + [part] if part else found
+
+
+def shown(key, number):
+    # One part of a long message, and how to get the next one.
+    try:
+        with open(os.path.join(HERE, "pages", key + ".txt"), encoding="utf-8") as file:
+            found = parts(file.read())
+    except OSError:
+        return "There is no such message. " + USE
+    if not 1 <= number <= len(found):
+        return f"That message has {{len(found)}} parts."
+    if number == len(found):
+        return found[-1] + f"\n[That was the last part, part {{number}} of {{number}}.]"
+    return (found[number - 1] + f"\n[This message is long and comes in {{len(found)}} parts. That was part {{number}}. "
+            f"It is not complete. Before you reply, read part {{number + 1}} with:\n"
+            f"python3 {{os.path.abspath(__file__)}} more {{key}} {{number + 1}}]")
+
+
+def whole(text):
+    # A long message is kept beside this command and shown a part at a time.
+    if len(text) <= PAGE:
+        return text
+    key = os.urandom(4).hex()
+    os.makedirs(os.path.join(HERE, "pages"), exist_ok=True)
+    with open(os.path.join(HERE, "pages", key + ".txt"), "w", encoding="utf-8") as file:
+        file.write(text)
+    return shown(key, 1)
 
 
 def check(text):
@@ -326,6 +372,8 @@ def check(text):
 
 
 def main(argv):
+    if len(argv) == 3 and argv[0] == "more" and argv[2].isdigit():
+        return shown(os.path.basename(argv[1]), int(argv[2]))
     if len(argv) == 3 and argv[0] == "take":
         request = argv
     elif len(argv) == 2 and argv[0] == "wait":
@@ -343,12 +391,12 @@ def main(argv):
         with socket.socket(socket.AF_UNIX) as s:
             s.connect(SOCK)
             s.sendall(json.dumps(request).encode() + b"\n")
-            parts = []
+            got = []
             while part := s.recv(65536):
-                parts.append(part)
+                got.append(part)
     except OSError:
         return "The test is not running. Stop now, and say only: not running."
-    return b"".join(parts).decode() or "The test has ended. Stop now, and say only: done."
+    return whole(b"".join(got).decode() or "The test has ended. Stop now, and say only: done.")
 
 
 if __name__ == "__main__":

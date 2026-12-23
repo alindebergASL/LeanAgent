@@ -299,6 +299,10 @@ class SeveralAssistants(Folder):
         self.assertEqual(access(*good[:3], ["plan"]), [True, True, True, True, False, True])
 
 
+def follow_key(text):
+    return re.search(r"model more (\w+) \d+\]", text)[1]
+
+
 class TheBridge(Folder):
     def setUp(self):
         super().setUp()
@@ -344,6 +348,26 @@ class TheBridge(Folder):
         self.assertIn("over", last)
         self.assertEqual((done.ended, done.text, len(done.drafts)), ("done", "All done.", 1))
         self.assertGreater(done.tokens, 1000)
+
+    def test_a_long_message_reaches_the_worker_whole_in_parts(self):
+        long = "\n".join(f"Line {number} of a long record, with enough words to fill it up." for number in range(900))
+        model = BridgeModel(self.board, "judge", "test")
+        thread = threading.Thread(target=lambda: model.start("Read this.", []).say(long))
+        thread.start()
+        first = self.command("take", "judge", "w1")
+        self.assertLessEqual(len(first), bridge.PAGE + 400)
+        self.assertIn("It is not complete.", first)
+        got, text = [first], first
+        while follow := re.search(r"model more (\w+) (\d+)\]\s*$", text):
+            got.append(text := self.command("more", follow[1], follow[2]))
+        self.assertGreater(len(got), 2)
+        self.assertIn("That was the last part", got[-1])
+        body = "".join(re.sub(r"\n\[(This message is long|That was the last part).*\Z", "", part, flags=re.S) for part in got)
+        self.assertIn(long, body)
+        self.assertIn("That message has", self.command("more", follow_key(first), "99"))
+        self.command("say", re.search(r"reply (t\d+)", first)[1], text="Read.")
+        thread.join(30)
+        model.close()
 
     def test_a_worker_who_was_cut_off_can_pick_up_where_it_was(self):
         seen = []
