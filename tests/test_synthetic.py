@@ -323,6 +323,27 @@ class TheBridge(Folder):
         self.assertEqual((done.ended, done.text, len(done.drafts)), ("done", "All done.", 1))
         self.assertGreater(done.tokens, 1000)
 
+    def test_a_worker_who_was_cut_off_can_pick_up_where_it_was(self):
+        seen = []
+
+        def worker():
+            first = self.command("take", "assistant", "w1")
+            seen.append(self.command("take", "assistant", "w1") == first)
+            ticket = re.search(r"reply (t\d+)", first)[1]
+            found = self.command("reply", ticket, text=json.dumps(
+                {"say": "", "calls": [{"tool": "find", "arguments": {"words": "freight"}}]}))
+            seen.append("RESULT OF CALL 1" in found and self.command("wait", ticket) == found)
+            seen.append("To go on with it" in self.command("take", "assistant", "w1"))
+            self.command("say", ticket, text="Done.")
+        thread = threading.Thread(target=worker)
+        thread.start()
+        model = BridgeModel(self.board, "assistant", "test")
+        done = self.desk.work("Look something up.", model, today="2027-01-11")
+        model.close()
+        thread.join(30)
+        self.assertEqual(seen, [True, True, True])
+        self.assertEqual((done.ended, done.text), ("done", "Done."))
+
     def test_a_seat_nobody_fills_ends_the_job_and_does_not_hang_it(self):
         bridge.UNTAKEN = 1
         started = time.monotonic()

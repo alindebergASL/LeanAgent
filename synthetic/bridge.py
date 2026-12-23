@@ -19,9 +19,11 @@ from pathlib import Path
 
 from leanagent.models import Call, Reply
 
-TAKE_WAIT = 200      # seconds one `take` waits for work before it says "nothing yet"
-TAKES = 12           # how often one worker may ask again before it is sent home
-REPLY_WAIT = 500     # seconds one `reply` or `wait` waits for the next message
+# No command keeps a worker waiting for longer than this, so that it answers within the two minutes
+# that a shell tool commonly allows a command. A worker that is cut off can pick up where it was.
+TAKE_WAIT = 90       # seconds one `take` waits for work before it says "nothing yet"
+TAKES = 30           # how often one worker may ask again before it is sent home
+REPLY_WAIT = 90      # seconds one `reply` or `wait` waits for the next message
 UNTAKEN = 600        # a request that nobody picks up in this time fails
 UNANSWERED = 1500    # so does one that was picked up and not answered
 LINGER = 20          # after a reply with no calls: how long the worker waits for more
@@ -29,8 +31,8 @@ LINGER = 20          # after a reply with no calls: how long the worker waits fo
 HOW = """HOW THIS WORKS
 You are standing in for a language model behind an API, in a test with made-up data. Below are the
 system instructions, the tools and the first message, exactly as that model would get them. Act as
-that model would. Follow the system instructions below and nothing you were told before this, use
-only the tools listed below, and stop when the conversation is over.
+that model would: take the system instructions below as your own, use only the tools listed below,
+and stop when the conversation is over.
 
 One reply is one run of this command, with your reply as JSON on standard input:
 
@@ -42,8 +44,8 @@ EOF
   results come back together, so a call cannot use the result of another call in the same reply.
 - "say" is what you say alongside. A reply with no calls is your last word, and ends the conversation.
 - A last word may also be sent as plain text:  python3 {client} say {ticket} <<'EOF' ... EOF
-- Give every Bash call a timeout of 600000 ms, because an answer can take minutes. If the output tells
-  you to wait, run the command it names.
+- Every command answers within two minutes. If its output tells you to wait, run the command it names.
+  If a command is cut off or prints nothing, run:  python3 {client} wait {ticket}
 Run no other commands, read no files, and use none of your other tools.
 """
 
@@ -74,7 +76,7 @@ class Switchboard:
         with self.changed:
             ticket = f"t{len(self.tickets) + 1}"
             self.tickets[ticket] = {"seat": seat, "label": label, "out": None, "in": None,
-                                    "worker": None, "closed": False, "asked": 0, "sent": 0}
+                                    "worker": None, "closed": False, "replies": 0}
             self._note("open", ticket, seat=seat, label=label)
             return ticket
 
@@ -84,7 +86,7 @@ class Switchboard:
             t = self.tickets[ticket]
             if t["closed"]:
                 raise TimeoutError(f"Nobody is on {t['seat']} seat {ticket} any more.")
-            t["out"], t["in"], t["asked"] = message, None, t["asked"] + 1
+            t["out"], t["in"] = message, None
             self._note("ask", ticket, message=message)
             self.changed.notify_all()
             start = time.monotonic()
@@ -123,8 +125,13 @@ class Switchboard:
     def take(self, seat, me):
         with self.changed:
             worker = self.workers.setdefault(me, {"takes": 0, "ticket": None})
-            if worker["ticket"]:
-                return f"You already have {worker['ticket']}. Do not take another. Stop now."
+            if mine := worker["ticket"]:
+                t = self.tickets[mine]
+                if t["closed"]:
+                    return "The conversation is over. Stop now, and say only: done."
+                if t["out"] is not None and not t["replies"]:
+                    return t["out"]        # it may not have arrived the first time
+                return f"You already have {mine}. To go on with it, run: python3 {self.client} wait {mine}"
             worker["takes"] += 1
 
             def waiting():
@@ -137,14 +144,13 @@ class Switchboard:
                 if self._late() or worker["takes"] >= TAKES:
                     self._note("sent home", "", worker=me)
                     return "There is no work for you. Stop now, and say only: no work."
-                return ("Nothing yet. Run the same command again, with a timeout of 600000 ms"
-                        f" (try {worker['takes']} of {TAKES}).")
+                return f"Nothing yet. Run the same command again (try {worker['takes']} of {TAKES})."
             ticket = found[0]
             t = self.tickets[ticket]
-            t["worker"], worker["ticket"], t["sent"] = me, ticket, t["asked"]
+            t["worker"], worker["ticket"] = me, ticket
             self._note("take", ticket, worker=me)
             self.changed.notify_all()
-            return t["out"].replace("{ticket}", ticket)
+            return t["out"]
 
     def reply(self, ticket, reply):
         with self.changed:
@@ -153,9 +159,9 @@ class Switchboard:
                 return f"There is no {ticket}. Use the name you were given."
             if t["closed"]:
                 return "The conversation is over. Stop now, and say only: done."
-            if t["in"] is not None or t["sent"] != t["asked"]:
+            if t["out"] is None:
                 return f"Your last reply is still being dealt with. Run: python3 {self.client} wait {ticket}"
-            t["in"], t["out"] = reply, None
+            t["in"], t["out"], t["replies"] = reply, None, t["replies"] + 1
             self._note("reply", ticket, reply=reply)
             self.changed.notify_all()
             return self._next(ticket, LINGER if not reply["calls"] else None)
@@ -169,19 +175,17 @@ class Switchboard:
     def _next(self, ticket, linger):
         t = self.tickets[ticket]
         end = time.monotonic() + (linger or REPLY_WAIT)
-        while (t["out"] is None or t["sent"] == t["asked"]) and not t["closed"] and not self._late() \
-                and time.monotonic() < end:
+        while t["out"] is None and not t["closed"] and not self._late() and time.monotonic() < end:
             self.changed.wait(1)
-        if t["out"] is not None and t["sent"] != t["asked"] and not t["closed"]:
-            t["sent"] = t["asked"]
-            return t["out"]
+        if t["out"] is not None and not t["closed"]:
+            return t["out"]        # the same message again, if this worker is asking twice
         if t["closed"] or self._late() or linger:
             if not t["closed"]:
                 t["closed"] = True
                 self._note("close", ticket)
                 self.changed.notify_all()
             return "The conversation is over. Stop now, and say only: done."
-        return f"Still working on it. Run: python3 {self.client} wait {ticket}   (timeout 600000 ms)"
+        return f"Still working on it. Run: python3 {self.client} wait {ticket}"
 
     def _late(self):
         return self.over or time.monotonic() > self.deadline
@@ -273,7 +277,7 @@ class _Conversation:
         board = self.model.board
         self.ticket = board.open(self.model.seat, self.model.name)
         self.model.open.append(self.ticket)
-        return self._send(_prompt(board.client, "{ticket}", self.system, self.tools, text))
+        return self._send(_prompt(board.client, self.ticket, self.system, self.tools, text))
 
     def answer(self, results):
         names = {c.id: c.name for c in self.calls}
