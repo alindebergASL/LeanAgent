@@ -291,6 +291,27 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("| Owner: First\n| You: Fine.\n| \n| The owner now says:\n| Approve", chat)
         self.assertRegex(chat, r"\| \(saved draft #\d+\)")
 
+    def test_a_private_line_that_came_up_in_the_chat(self):
+        """The next job is told that it is private. A copy is turned down, but the same in other words, or a
+        line of 20 characters or fewer, is not noticed: that depends on the model and on the owner."""
+        was, line = self.screen.state()["meeting"]["text"], "We would go down to $900 if pushed"
+        self.screen.agenda(was, f"{was}\n- {line}\n- Luis is leaving")
+        self.screen.model = lambda: Scripted(f"You noted: {line}. And: Luis is leaving.")
+        self.screen.say("What did I note?")
+        with self.screen._desk() as desk:
+            before = len(list(desk._drafts))
+        model = Scripted(lambda job: self.assertIn("still private if it comes up here", job) or [
+            ("draft", {"text": f"Hello. {line}.", "uses": []}), ("draft", {"text": "Luis is leaving.", "uses": []}),
+            ("draft", {"text": "At most we can do $900.", "uses": []})], "Done.")
+        self.screen.model = lambda: model
+        self.assertEqual(self.screen.say("Write to Petra")["chat"][-1]["ended"], "")
+        told = model.system.partition("They are private.")[2]
+        self.assertIn(line, told)
+        self.assertIn("Luis is leaving", told)
+        self.assertIn("which is private", model.results[0])
+        with self.screen._desk() as desk:
+            self.assertEqual(len(list(desk._drafts)), before + 2)
+
     def test_a_price_taken_from_the_chat_is_not_noticed(self):
         """A known gap, kept here so that a change to it is seen: the draft names no fact, so nothing
         holds it. The page says that no facts were listed."""

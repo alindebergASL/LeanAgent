@@ -282,7 +282,8 @@ def _job(text, earlier):
         lines += f"{'Owner' if said['who'] == 'owner' else 'You'}: {said['text']}{note}".split("\n")
     return "\n".join([
         "Earlier in this chat, oldest first. Use it to see what the owner means. Facts in it may have"
-        " changed since, so take them from memory.", *("| " + line for line in lines)]) + NEW + text
+        " changed since, so take them from memory. A private line from the owner's agenda is still private if it"
+        " comes up here.", *("| " + line for line in lines)]) + NEW + text
 
 
 def _question(q, told):

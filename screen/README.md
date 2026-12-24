@@ -8,7 +8,7 @@ python -m screen --demo                     # a made-up week and a scripted stan
 python -m screen DESK --model claude:MODEL  # your desk; messages and checks cost money. NOT TRIED YET
 ```
 
-It is built on the version without warnings (35795df), which already holds the combined LeanAgent. `leanagent/`
+It is built on the version without warnings (9d4702d), which already holds the combined LeanAgent. `leanagent/`
 is unchanged. It serves this computer only and prints a link with a key. `python -m screen.demo.build FOLDER
 PYODIDE` makes a copy of the demo that needs no server: the page runs the same Python in the browser.
 
@@ -43,6 +43,13 @@ PYODIDE` makes a copy of the demo that needs no server: the page runs the same P
 - **Follow-ups need the chat, and the chat is not a source.** The last ten messages go along with each new one, and
   the model decides what "make it shorter" means. A model that copies a price from the chat and lists no fact gets
   no hold, so the page says when a draft lists none. There is a test that shows this gap.
+- **Copying is the moment a draft leaves.** A page left open copied a price that had changed since the approval. Now
+  Copy looks again first, and an open page looks for news every 30 seconds. Text that was copied or selected by
+  hand before a change can't be called back.
+- **Time passing holds nothing.** "By tomorrow" looks as good weeks later, so each draft says when it was written.
+- **Private agenda lines can come along in the chat.** The next job is told that they stay private, and a longer line
+  copied word for word is turned down. Other words, or a line of 20 characters or fewer, depend on the model and on
+  the owner who reads the draft. Taking them out of the chat would not help: each job is shown the lines anyway.
 - **The memory can't list what it knows**, only search. The Facts page starts from the facts the drafts use.
 - **A page the assistant can rewrite must not hold the key.** Whatever runs in the page can press Approve. So
   approvals have to stay on a page of our own, at a different web address from any space the assistant writes.

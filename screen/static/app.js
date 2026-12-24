@@ -146,7 +146,7 @@
   function edit() {
     const was = now.meeting.text;
     write('Edit the agenda', 'One point a line. Your lines stay word for word, and lines you take out stay out.', was,
-      'Your lines are private. The assistant may not put them in anything for someone else.', 'Save the agenda',
+      'Your lines are private. The assistant is told to keep them out of anything for someone else, but it can slip, so read each draft.', 'Save the agenda',
       text => act('agenda', {was, text}), 12);
   }
 
