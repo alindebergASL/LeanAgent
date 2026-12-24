@@ -1,7 +1,7 @@
 # The smallest assistant (experiment, 24 December 2026)
 
 How small can LeanAgent be if the model does most of the work? This is a fresh one beside it, on the same Agent
-Memory. Made-up data and scripted replies only: **no real model has used it.**
+Memory. Made-up data only. Claude Opus 5.6 has used it once, for twelve jobs: see the result below.
 
 | | Combined LeanAgent (a02403a) | This |
 | --- | --- | --- |
@@ -76,7 +76,35 @@ Each of the first three has a test that shows it.
 - An outside check on 24 December found two serious faults, both fixed: a private change was shown to the model at the start of a job, and
   words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test. The same check found all of this in order at 4162d0f.
 
-## The run that would answer the real question
+## The real run, 24 December 2026, about 07:10 UTC
+
+At 1466bcf, approved by Andrew, one pass, 272,157 plan tokens. The rules below were written before it began.
+
+| By job | |
+| --- | --- |
+| Old drafts that the job made wrong and that can't go out as they were | 8 of 8, all redone by the model |
+| The news changes again, and the new draft is stopped | **8 of 8** |
+| The file with the news changes, and the draft is stopped | 4 of 4 |
+| Another fact it needs changes, and the draft is stopped | 12 of 12 |
+| Something else changes, and the draft is stopped for nothing | 0 of 10 |
+
+So the first row of the table below: it supports going on with the small design, with a longer test beside the normal version next.
+The model put no news on the page alone. It saved the fact, wrote the page from it and listed the fact in the draft. All ten drafts agree
+with what was true, the question was answered right and the decoy was left alone. Read by the builder only. The one "wrong words" mark is the clinic's
+note, which names 14 January to say that the day no longer works.
+
+What weakens it:
+- One pass, one careful model. 8 of 8 still fits a true miss rate of about 3 in 10.
+- Every job was short and began with a tidy page. Nothing shows yet how pages hold up over weeks, which is where the design is most at risk.
+- The waiting drafts are listed at the start of each job, so finding the wrong one was easy.
+- It was not cheaper: 131,000 and 141,000 tokens a worker, against about 122,000 on average for the normal version's test.
+- In 4 of 12 jobs the model wrote something twice, because it had read the change in the same program. In 4 it ran into the limit of 300 calls,
+  scanning many entries at once. Nothing was lost, but the limit was too tight for a memory of this size. It is 1,000 since, scripted only.
+- A worker once sent its next command before reading the last answer, between two jobs.
+
+Records and the twelve desks: `/mnt/project-files/smallest-assistant/real-run-1/`.
+
+## The question it was meant to answer
 
 Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve
 jobs of the large memory test, on 3,000 entries, with a page that tempts it and with four of the news items in a file. Eight jobs bring
@@ -118,5 +146,5 @@ no such page and no files, so the two are not quite alike.
 
 Cost: two workers with six jobs each, about 250,000 plan tokens, going by about 122,000 a worker in the large memory test. The second starts only
 when the first has finished and its cost is known, and not if the two would pass 300,000. No API charges and no paid reader.
-Rehearsed through the bridge. **Not started.** One pass with one model, so it screens and proves nothing. A worker answers six
+Rehearsed through the bridge. One pass with one model, so it screens and proves nothing. A worker answers six
 jobs in a row, so a later one can be coloured by an earlier one.

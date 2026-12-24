@@ -20,7 +20,7 @@ from pydantic_monty import Monty, MontyError
 
 WHO, FILES = "leanagent", "files"           # who saves what in the memory
 DRAFT, PAGE, FILE, LINE, GONE = "DRAFT\n", "PAGE ", "FILE ", "LINE OF ", "GONE FROM "
-SECONDS, WAIT, CALLS, SHOWN = 5, 10, 300, 20_000   # for one program: its own time, that of all it calls, calls, characters printed
+SECONDS, WAIT, CALLS, SHOWN = 5, 10, 1_000, 20_000   # for one program: its own time, that of all it calls, calls, characters printed
 LISTED = 20                                 # waiting drafts a job begins with, besides those on hold
 YOURS = "---- Yours from here on. The assistant never sees it, and never changes it. ----"
 INSTRUCTIONS = Path(__file__).with_name("instructions.txt").read_text(encoding="utf-8").strip()
