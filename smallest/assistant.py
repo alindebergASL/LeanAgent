@@ -126,11 +126,13 @@ class Desk:
 
     # The pages: one file each, which the owner may edit. Lines the owner adds are moved below YOURS.
 
-    def pages(self):
-        return {e.text[len(PAGE):].partition("\n")[0]: e for e in self.kept(PAGE)}
+    def pages(self, gone=False):
+        """{name: the page as it stands}. One that was taken back stands as a page without words."""
+        found = {e.text[len(PAGE):].partition("\n")[0]: e for e in self.kept(PAGE)}
+        return {n: e for n, e in found.items() if gone or e.text.partition("\n")[2]}
 
     def write_pages(self):
-        for name, e in self.pages().items():
+        for name, e in self.pages(gone=True).items():
             path, yours, cut = self.folder / "pages" / f"{name}.md", "", set(self.state["cut"].get(name, ()))
             if path.exists():
                 top, _, yours = path.read_text(encoding="utf-8-sig").partition(YOURS)
@@ -139,11 +141,14 @@ class Desk:
                 was = self.owner.open(int(shown[1]) if shown else e.number)[0].text.split("\n")[1:]
                 here, was = top.strip("\n").split("\n"), [x for x in was if x not in cut]
                 yours = "\n".join([*(x for x in here if x.strip() and x not in was), yours.strip("\n")]).strip("\n")
-                if gone := {x for x in was if x.strip() and x not in here}:
-                    cut |= gone
-                    self._keep(cut={**self.state["cut"], name: sorted(cut)})
-            state = "" if e.state == "current" else " OUT OF DATE: something this rests on has changed."
-            text = "\n".join(x for x in e.text.split("\n")[1:] if x not in cut)
+                cut |= {x for x in was if x.strip() and x not in here}
+            lines = e.text.split("\n")[1:]
+            # Once the assistant has left such a line out too, it may come back.
+            if (cut := sorted(cut.intersection(lines))) != self.state["cut"].get(name, []):
+                self._keep(cut={**self.state["cut"], name: cut})
+            state = (" TAKEN BACK: your assistant no longer keeps this page." if not any(lines) else
+                     "" if e.state == "current" else " OUT OF DATE: something this rests on has changed.")
+            text = "\n".join(x for x in lines if x not in cut)
             self._put(f"pages/{name}.md", f"> Page #{e.number}, kept by your assistant.{state}\n{text}\n\n{YOURS}\n{yours}\n")
 
     # Work.
@@ -255,7 +260,12 @@ class Hands:
         pages, drafts = self.sees(numbers(self.desk.pages().values())), self.sees(numbers(self.desk.drafts()))
         changes = self.sees(dict.fromkeys(now.number for e in (*pages, *drafts) for _, now in self.desk.owner.why_held(e.number)))
         listed = [e for e in drafts if e.state != "current" or e in drafts[-LISTED:]]
-        text = (f"Your pages:\n{_all(pages) or 'None yet.'}\n\nDrafts that wait for the owner:\n"
+        names = [e.text[len(PAGE):].partition("\n")[0] for e in pages]
+        cut = [f"{n} | {x}" for n in names for x in self.desk.state["cut"].get(n, ())]
+        text = (f"Your pages:\n{_all(pages) or 'None yet.'}"
+                + ("\n\nThe owner took these lines off your pages and does not see them. Leave them out."
+                   " If one has become true again, word it anew:\n" + "\n".join(cut) if cut else "")
+                + "\n\nDrafts that wait for the owner:\n"
                 + (_all(replace(e, text=e.text[len(DRAFT):][:160] + "…") for e in listed) or "None.")
                 + (f"\nand {len(drafts) - len(listed)} older ones, which find shows." if len(drafts) > len(listed) else "")
                 + ("\n\nWhat changed under those on hold:\n" + _all(changes) if changes else ""))
@@ -357,7 +367,9 @@ class Hands:
     def page(self, name, text, uses=()):
         if not re.fullmatch(r"[\w -]{1,60}", name):
             raise ValueError("Give a page a short name in plain letters.")
-        old = self.desk.pages().get(name)
+        if not text.strip():
+            raise ValueError("A page needs words. To stop keeping one, withdraw it.")
+        old = self.desk.pages(gone=True).get(name)
         if old:     # the changes the model has read are dealt with by writing the page again
             uses = {*uses, *(now.number for _, now in self.desk.owner.why_held(old.number) if now.number in self.read_)}
         return self._save(f"{PAGE}{name}\n{text.strip(chr(10))}", list(uses), [old.number] if old else [], draft=True)
@@ -378,7 +390,11 @@ class Hands:
         return show(self.owner_sees(self._file(f"{FILE}{name}\n{self.desk.text(name)}")))
 
     def withdraw(self, number, why=""):
+        name = next((n for n, e in self.desk.pages().items() if e.number == int(number)), None)
         self.notes.append(f"Withdrawn #{number}." + on_hold(self.session.withdraw(int(number), why)))
+        if name:        # the version before it would stand again, and the owner's copy would stay as it was
+            old = self.desk.pages(gone=True).get(name)
+            self.session.add(f"{PAGE}{name}\n", [old.number] if old else [], uses=[], draft=True)
 
     def files(self):
         return self.desk.names()

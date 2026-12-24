@@ -5,7 +5,7 @@ Memory. Made-up data only. Claude Opus 5.6 has used it once, for twelve jobs: se
 
 | | Combined LeanAgent (a02403a) | This |
 | --- | --- | --- |
-| Lines, without the command line and the code for providers | 2,007 | 392 (342 without blank ones) |
+| Lines, without the command line and the code for providers | 2,007 | 408 (357 without blank ones) |
 | Tools the model gets, with everything on | 9 | 1 |
 
 It has no command line yet, no watch that runs by itself, and it borrows `leanagent/models.py` to reach a provider.
@@ -49,7 +49,9 @@ Each of the first three has a test that shows it.
 - **A fact kept only on a page isn't watched.** Rewording a page holds nothing, so a draft that lists the page goes out with the
   old fact. The model has to save facts as entries, and only the instructions say so. This gap is new here.
 - Nothing knows what is due. The model is asked at the first check of each day, not at noon when something falls due.
-- A line that moves under another heading, such as "Withdrawn", holds nothing.
+- A line that moves under another heading, such as "Withdrawn", holds nothing. Neither does a change to the heading above it, or to
+  one of two equal lines, since the other still matches.
+- A draft without a list, written from the news that a check showed, rests on nothing and goes out when that changes again.
 - A check that the model refuses is asked again at every check, and each costs tokens.
 
 ## What was removed, and who does it now
@@ -72,9 +74,13 @@ Each of the first three has a test that shows it.
 - 120 random weeks: 956 drafts approved, none with a line that had changed. 122 drafts with the right words were refused, because
   they were done again without naming the change. With the watch on files switched off, the same test finds 26 bad approvals of 169.
   After the fixes below, 80 more weeks gave 664 approvals, none out of date, with 78 right drafts refused.
-- 53 tests pass, three of them showing the first three gaps above.
+- 56 tests pass, three of them showing the first three gaps above.
 - An outside check on 24 December found two serious faults, both fixed: a private change was shown to the model at the start of a job, and
   words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test. The same check found all of this in order at 4162d0f.
+- A second outside look found two ways a page could mislead the owner, both fixed with tests: a line the owner had deleted never
+  showed again when it became true again in the same words, and a page the assistant took back stayed in the folder as if it were kept.
+  Now such a line comes back once a version of the page was without it, the assistant is told which lines the owner took off, and a page
+  that was taken back says so and has no words but the owner's.
 
 ## The real run, 24 December 2026, about 07:10 UTC
 

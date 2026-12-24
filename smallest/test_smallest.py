@@ -277,3 +277,40 @@ def test_many_waiting_drafts_are_not_all_listed(desk):
     assert "and 5 older ones" in model.requests[0][2][0] and model.requests[0][2][0].count("| Letter") == 20
     assert "| Letter 4…" not in model.requests[0][2][0] and "| Letter 5…" in model.requests[0][2][0]
     assert [e.text.split()[-1] for e in desk.drafts()] == [str(i) for i in range(25)]
+
+
+# What a second outside look found the same day: pages that misled the owner.
+
+OWED = 'page("owed", "- Luis owes the figures\\n- Dara owes the unit", [])'
+LESS = 'page("owed", "- Dara owes the unit", [])'
+
+
+def test_a_line_the_owner_took_off_can_become_true_again(desk):
+    do(desk, OWED)
+    path = desk.folder / "pages/owed.md"
+    path.write_text(path.read_text().replace("- Luis owes the figures\n", ""))
+    model = Scripted([("run", {"program": OWED})], "Done.")
+    desk.work("A job.", model)
+    assert "owed | - Luis owes the figures" in model.requests[0][2][0] and "Luis" not in path.read_text()   # it stays off
+    do(desk, LESS)
+    do(desk, OWED)
+    assert "- Luis owes the figures\n- Dara owes the unit" in path.read_text()
+
+
+@pytest.mark.parametrize("versions", [1, 3])
+def test_a_page_that_was_taken_back_says_so_and_keeps_the_owners_lines(desk, versions):
+    do(desk, *[f'page("prices", "- Freight is {n}", [line("actions.md", "Luis")])' for n in range(versions)])
+    path = desk.folder / "pages/prices.md"
+    path.write_text(path.read_text() + "Ask about the rise")
+    number = desk.pages()["prices"].number
+    do(desk, f'draft("As the page says.", [{number}])', f'withdraw({number}, "wrong")')
+    top, _, yours = path.read_text().partition(YOURS)
+    assert "TAKEN BACK" in top and "Freight" not in top and yours.strip() == "Ask about the rise"
+    assert not desk.pages() and not goes_out(desk, desk.drafts()[-1].number)
+    model = Scripted("Done.")
+    desk.work("A job.", model)
+    assert "None yet." in model.requests[0][2][0]
+    change(desk, "Tuesday", "Thursday")
+    do(desk, f'page("prices", "- Freight is {versions - 1}", [])')
+    top, _, yours = path.read_text().partition(YOURS)
+    assert "TAKEN BACK" not in top and f"- Freight is {versions - 1}" in top and yours.strip() == "Ask about the rise"
