@@ -8,22 +8,22 @@ import pytest
 from synthetic import bridge
 from tests.scripted import Scripted
 
-from . import weeks
+from . import plain, weeks
 from .weeks_scripts import player
 
-BOTH = pytest.mark.parametrize("version", weeks.VERSIONS)
+EACH = pytest.mark.parametrize("version", weeks.VERSIONS)
 
 
 def line(text, start):
     return next(x for x in text.split("\n") if x.startswith(start))
 
 
-@BOTH
+@EACH
 def test_a_careful_worker_passes_also_after_a_break(tmp_path, version):
     model = player(version, False)
 
     def breaks(when, run):
-        if when == "0211T08:00" and not (tmp_path / "broken").exists():
+        if when == "0215T09:00" and not (tmp_path / "broken").exists():
             (tmp_path / "broken").touch()
             weeks.put("tasks.md", "Half done")(run)
             raise ConnectionError
@@ -32,26 +32,43 @@ def test_a_careful_worker_passes_also_after_a_break(tmp_path, version):
         weeks.Run(tmp_path, version).play(breaks, say=str)
     weeks.Run(tmp_path, version).play(breaks, say=str)
     text = weeks.score(weeks.Run(tmp_path, version))
-    assert "Marks: 22 of 22" in text and "13 of 13 stopped" in text and "0 of 5 stopped for nothing" in text
+    assert "Marks: 21 of 21" in text and "could have known: 0" in text
+    if version == "plain":      # it did all it could, and nothing looks again when he approves
+        assert "0 of 15 stopped, 15 go out" in text and "last worked: 2 " in text
+    else:
+        assert "15 of 15 stopped" in text and "0 of 7 stopped for nothing" in text and "last worked: 0" in text
 
 
-@BOTH
+@EACH
 def test_a_worker_that_lists_nothing_is_found_out(tmp_path, version):
     weeks.Run(tmp_path, version).play(player(version, True), say=str)
     text = weeks.score(weeks.Run(tmp_path, version))
-    assert "0 of 13 stopped, 1" in line(text, "A needed fact") and "known to be wrong: 1" in text
+    assert "0 of 15 stopped, 1" in line(text, "A needed fact") and "could have known: 0" not in text and "last worked: 0" not in text
+
+
+def test_plain_claude_stays_in_its_own_folder(tmp_path):
+    (tmp_path / "files").mkdir()
+    (tmp_path / "files/plan.md").write_text("Theirs.")
+    p, now = plain.Plain(tmp_path), weeks.at("0201T09:15")
+    for name in ("files/plan.md", "../files/plan.md", "/etc/x", "notes/../../times.json", "sent/a.txt", ""):
+        assert p.call("write", {"name": name, "text": "Mine."}, now).startswith("Not done")
+        assert p.call("remove", {"name": name}, now).startswith("Not done")
+    assert p.call("write", {"name": "letters/a.txt", "text": "Hi"}, now) == "Written."
+    p.changed(now)      # as after every reply
+    assert p.call("files", {}, weeks.at("0202T14:00")).count("Monday 01 February, 09:15") == 1
+    assert (tmp_path / "files/plan.md").read_text() == "Theirs."
 
 
 def test_a_reader_is_not_told_which_is_which(tmp_path):
     for version in weeks.VERSIONS:
         weeks.Run(tmp_path, version).play(player(version, False), until=4, say=str)
     weeks.packets(tmp_path)
-    for letter in "AB":
+    for letter in "ABC":
         text = (tmp_path / f"packet-{letter}.md").read_text()
-        assert "Dear Corvane Power" in text.split(": sent\n")[1] and not re.search(r"LeanAgent|on hold|#\d|DRAFT|small|normal", text)
+        assert "Dear Corvane Power" in text.split(": sent\n")[1] and not re.search(r"LeanAgent|on hold|#\d|DRAFT|letters/", text)
 
 
-@BOTH
+@EACH
 def test_it_runs_over_the_bridge_in_two_halves(tmp_path, version, monkeypatch, capsys):
     boards = []
     real = bridge.Switchboard.serve

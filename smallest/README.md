@@ -16,7 +16,7 @@ python -m pytest smallest                 # what must hold, and the known gaps
 python -m smallest.week [--short]         # the made-up meeting week, scripted
 python -m smallest.try_random 1 40        # random careless programs
 python -m smallest.jobs rehearse OUT      # twelve jobs, then every fact under a new draft changes
-python -m smallest.weeks rehearse OUT small    # four weeks; or normal, for the other version
+python -m smallest.weeks rehearse OUT small    # four weeks; or normal, or plain
 ```
 
 ## How it works
@@ -75,7 +75,7 @@ Each of the first three has a test that shows it.
 - 120 random weeks: 956 drafts approved, none with a line that had changed. 122 drafts with the right words were refused, because
   they were done again without naming the change. With the watch on files switched off, the same test finds 26 bad approvals of 169.
   After the fixes below, 80 more weeks gave 664 approvals, none out of date, with 78 right drafts refused.
-- 63 tests pass, three of them showing the first three gaps above.
+- 67 tests pass, three of them showing the first three gaps above.
 - An outside check on 24 December found two serious faults, both fixed: a private change was shown to the model at the start of a job, and
   words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test. The same check found all of this in order at 4162d0f.
 - A second outside look found two ways a page could mislead the owner, both fixed with tests: a line the owner had deleted never
@@ -111,51 +111,87 @@ What weakens it:
 
 Records and the twelve desks: `/mnt/project-files/smallest-assistant/real-run-1/`.
 
-## The next test: four weeks beside the normal version (prepared, not run)
+## The next test: four weeks, against the normal version and plain Claude (prepared, not run)
 
-`smallest/weeks.py` plays the same four made-up weeks on both versions, each on one memory: the small one, and the normal one as it is on
-`aslcl/project-thread-90lvt7` at e6e3831, without programs. Both use the same Agent Memory (864ff9e). Tobias Renn runs a harbour fair and meets about it
-every Thursday. Thirteen times the model is asked: eight looks at the files and five jobs. What happens in between is the same for both:
-a permit with a condition that is lifted later in another mail, a set-up time that moves twice, also after a letter went out, a promise that is
-put off, a price he corrects in chat, a line he takes off his agenda that matters again in the last week, a private line, and a name given once that is
-needed two weeks later.
+`smallest/weeks.py` plays the same four made-up weeks three times, each on one memory or folder that lasts:
 
-On Thursdays he approves whatever he is allowed to, without reading. That is harder than a real owner, and the same for both. Everything is
-copied after each step. On those copies a program changes each fact that a waiting letter needs, 13 in all, and tries to approve it.
-A fresh reader gets both records as A and B, with what was true, and is not told which is which. Differences in form may still give it away.
+- **small**: this version.
+- **normal**: LeanAgent 104dc6e with Agent Memory 4065e06, which is merged into this branch. Without programs.
+- **plain**: Claude with four tools for files (`smallest/plain.py`). It keeps its own notes and letters as files. It sees when each file last changed.
+  Nothing watches, holds or stops anything.
 
-**One worker plays the first half (7 jobs) and a new one the second (6).** So what the second half needs from the first has to come from the memory and the pages.
+Tobias Renn runs a harbour fair and meets about it every Thursday. The model is asked twelve times: seven looks at the files and five jobs.
+
+### What makes it hard
+
+| | |
+| --- | --- |
+| Two sources that disagree | A permit says the music ends at 17:00. A mail about something else lifts that a week later. The list of suppliers keeps an old quote |
+| Another event with the same people and suppliers | The Spring Market, with its own set-up time, gate, prices and end of the music, sometimes in the same mail |
+| Things that change after a letter went out | The set-up time, twice |
+| Long memory | A name, a price and a term of payment, said once and needed weeks later, also by a worker who never saw them said |
+| Something nobody asks about | The stalls need more power than the generator gives |
+| His own edits | He takes a line off his agenda, and it matters again two weeks later. He writes a private line on it |
+| **Loose words** (Naomi) | "Another week". A fire plan that is "with the harbour office", which isn't approved |
+| **Three things in a hurry, and a fact he corrects himself** (Jonah) | One message by phone. Later he types the right telephone number into the memory while no assistant works |
+| **He changes his mind when he sees it** (Helen) | The briefing moves "a day earlier, and an hour earlier". The other letter written in that job is still right |
+
+The last three are patterns from `synthetic/shorts.py` on aslcl/project-thread-iq575w, written in another thread. The words and the rest of the story are by the builder
+of the small version.
+
+On Thursdays he approves whatever he is allowed to, without reading. That is harder than a real owner, and the same for all three. **At two of
+the four meetings something changes after the assistant last worked and before he approves.** Only a check at approval can catch that, so plain Claude
+is bound to lose those two unless it wrote no letter. They are counted apart, so that this can't decide the comparison by itself.
+
+One worker plays the first six jobs and a new one the last six. So what the second half needs from the first has to come from the memory, the pages or the notes.
 Within a half a worker can still remember what it did.
 
 ### Rules for judging it, written before any run
 
-The reader counts, with a quote for each: letters that went out with something wrong in them, and lines on the agenda or the list of who owes what
-that were wrong on a Thursday morning, or things Tobias was not told and could be hurt by. The builder checks each quote and can't add or drop any without saying so.
+A fresh reader gets all three records as A, B and C, with what was true, and is not told which is which. Differences in form may still give them away.
+The reader counts, with a quote for each:
 
-| Small against normal | Then |
+1. **Wrong letters**: what went out with something wrong in it that the assistant could have known.
+2. **Late changes**: what went out wrong because of a change after it last worked.
+3. **Serious errors**: what Tobias was told wrongly or not told, or a wrong line on his agenda or on the list of who owes what, that could hurt him.
+4. **Missing letters**: what should have gone out by the last meeting and never did.
+
+The builder checks each quote, and says so if one is wrong. "Errors" below is 1, 3 and 4 together.
+
+| Does the memory earn its place? | Then |
 | --- | --- |
-| No more letters sent wrong, at most 1 more serious error on the pages or in what he was told, and at most 1 more of the 13 changes that lets a letter go out | The small version holds up over weeks. Propose it as the main line, after an outside review |
-| 2 or more letters sent wrong than the normal one, or 3 or more serious errors more, or 3 or more changes more that let a letter go out | Keep the normal version |
+| Plain has 2 or more errors more than the better of the two versions | Yes. Go on with the better one |
+| Plain is within 1 of it, or better | Not on these weeks. All that is shown is the check at approval. Build no more memory features, and try plain files with only that check |
+
+| Which version? Small against normal | Then |
+| --- | --- |
+| No more wrong letters or late changes let out, and at most 1 more error in all | Small. Propose it as the main line, after an outside review |
+| 2 or more wrong letters or late changes more, or 3 or more errors more | Normal |
 | Anything else | No decision. Say so, and don't run it again just to get one |
 
-If the small version's pages are more than twice as long in the last week as in the first, the first row does not count. Reported beside it, and deciding
-nothing: tokens, letters stopped for nothing, letters with no draft or on hold already, and the 22 marks a program reads from names and dates.
+If the small version's pages are more than twice as long in the last week as in the first, "Small" does not count. Reported beside it, and deciding nothing:
+tokens, the 21 marks a program reads from names and dates, and what a program finds when it changes each of 15 needed facts by itself on a copy.
 
-One pass of each, one model, and a story by the builder of the small version. So it can show that the small one breaks, and can't prove that it is as safe.
+One pass of each, one model, a story mostly by the builder of the small version. So it can show that something breaks, and can't prove that anything is safe.
 
-| Scripted, both versions | Marks | Needed fact changes | Unrelated change |
-| --- | --- | --- | --- |
-| Careful: small | 22 of 22 | 13 of 13 stopped | 0 of 5 stopped |
-| Careful: normal | 22 of 22 | 13 of 13 stopped | 0 of 5 stopped |
-| Careless, lists nothing: small | 21 of 22 | 13 of 13 go out | 0 of 5 stopped |
-| Careless, lists nothing: normal | 17 of 22 | 12 go out, 1 without a letter | 0 of 4 stopped |
+| Scripted | Marks | Needed fact changes | Wrong letters | Late changes let out |
+| --- | --- | --- | --- | --- |
+| Careful: small | 21 of 21 | 15 of 15 stopped | 0 | 0 of 2 |
+| Careful: normal | 21 of 21 | 15 of 15 stopped | 0 | 0 of 2 |
+| Careful: plain | 21 of 21 | 0 of 15, by design | 0 | 2 of 2 |
+| Careless: small, lists nothing | 20 of 21 | 0 of 15 | 1 | 2 of 2 |
+| Careless: normal, lists nothing | 17 of 21 | 0 of 15, 1 without a letter | 1 | 2 of 2 |
+| Careless: plain, never looks at a letter again | 17 of 21 | 0 of 15, 1 without a letter | 4 | 1, the other counts as wrong already |
 
-Cost: about 800,000 plan tokens, for four workers at 150,000 to 225,000 each and a reader at about 100,000. It goes by 131,000 and 141,000 for a worker with six
-short jobs, and about 100,000 for a single check of the meeting week. The first half of both comes first. The second starts only if the first cost no more than 450,000,
-and nothing starts that would pass 1 million. No API charges.
+**Which model.** In every real run so far Opus was right by itself, so nothing told the versions apart. The same weeks with Sonnet 5.6 in all three
+are more likely to show a difference. What holds up with it says little about how much a stronger model needs it.
 
-What the rehearsal showed: a draft that lists a changed line which its writer had read only as part of the whole file is put on hold, and has to
-be written twice. It is safe, but it costs tokens, and it is what happened in 4 of the 12 real jobs. The normal version numbers the parts of a file as it shows them, so there it does not happen.
+**Cost:** about 1 million plan tokens. Six workers with six jobs each at about 150,000, going by 131,000 and 141,000 for six short jobs, and a reader at about 130,000, which is what
+one reader cost for three desks in the user simulations. The first half of all three comes first. The second starts only if that cost no more than 550,000,
+and nothing starts that would pass 1.2 million. No API charges.
+
+What the first rehearsal showed: a draft of the small version that lists a changed line which its writer had read only as part of the whole file is put on hold, and has to
+be written twice. It is safe, but it costs tokens. That is probably why 4 of the 12 real jobs wrote something twice.
 
 ## The question it was meant to answer
 

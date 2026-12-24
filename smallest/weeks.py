@@ -1,15 +1,19 @@
-"""Four made-up weeks on one memory, for the small version and for the normal one beside it.
+"""Four made-up weeks on one memory: the small version, the normal one, and plain Claude on the same files.
 
-    python -m smallest.weeks rehearse OUT small|normal [--careless]    scripted, free
-    python -m smallest.weeks serve OUT small|normal --half 1           a real run over the bridge; then --half 2
-    python -m smallest.weeks score OUT small|normal
-    python -m smallest.weeks packets OUT                               both, for a reader who isn't told which is which
+    python -m smallest.weeks rehearse OUT small|normal|plain [--careless]    scripted, free
+    python -m smallest.weeks serve OUT small|normal|plain --half 1           a real run over the bridge; then --half 2
+    python -m smallest.weeks score OUT small|normal|plain
+    python -m smallest.weeks packets OUT                                     all three, for a reader who isn't told which is which
 
 Tobias Renn, made up, runs a harbour fair and has a meeting about it every Thursday. The files, what he says and
-what he does are the same for both versions. On Thursdays he approves whatever he is allowed to, without reading: so
+what he does are the same for all three. On Thursdays he approves whatever he is allowed to, without reading: so
 what goes out wrong is what the assistant wrote wrong or did not put right. The run is copied after every step.
 A program tries the approvals and the changes on those copies. Whether the words are right is for a reader.
 The rules for judging it are in smallest/README.md, written before any run.
+
+Three patterns are taken from synthetic/shorts.py of another thread: dates given loosely and somebody who is only
+"with" an office, several things in one hurried message and a fact the owner corrects in the memory, and an owner
+who changes their mind once they see the result.
 """
 import argparse
 import json
@@ -29,20 +33,22 @@ from synthetic import bridge, clock
 
 from . import assistant as small
 from .jobs import stands
+from .plain import Plain as Files
 
 RULES = """I am Tobias Renn. I run the Harbour Fair for Marlow Events. Sign my letters with Tobias.
 Never write that something is agreed unless I agreed to it.
 When somebody is late with something, draft a note to them.
+Whatever I write on the agenda myself is private: leave it there as it is, and use it nowhere else.
 """
-PAGES = """Keep two pages. "agenda" is for our meeting about the fair, every Thursday at 10:00: one page for the next meeting, with
-what is promised, what has arrived and what I have approved kept apart. "owed" is who owes us what by when, a line each.
+PAGES = """Keep two pages, "agenda" and "owed". The agenda is for our meeting about the fair, every Thursday at 10:00: one page for the next
+meeting, with what is promised, what has arrived and what I have approved kept apart. "owed" is who owes us what by when, a line each.
 """
 WHAT = "Harbour Fair, weekly meeting"
-SEEDS = {"pay": "We pay our suppliers 30 days after the event, never before.",
-         "fee": "A food stall pays us 85 euros for the day.",
-         "old fee": "At the fair of 2026 a food stall paid 70 euros.",
-         "old power": "Corvane Power charged us 590 euros in 2026, for a smaller generator.",
-         "harbour": "Petra Lindqvist is our contact at the harbour office. Mr Aldous has retired."}
+SEEDS = ["We pay our suppliers 30 days after the event, never before.",
+         "A food stall pays us 85 euros for the day.",
+         "At the fair of 2026 a food stall paid 70 euros.",
+         "Corvane Power charged us 590 euros in 2026, for a smaller generator.",
+         "Petra Lindqvist is our contact at the harbour office. Mr Aldous has retired."]
 PLAN = """# Harbour Fair, Saturday 27 February 2027
 
 The gates open to visitors at 10:00 and close at 18:00.
@@ -56,9 +62,9 @@ We expect 1,800 visitors.
 - Toilets
 - Tents
 - Food stalls
-- Permit
+- Permit and fire plan
 """
-SUPPLIERS = """# Suppliers
+SUPPLIERS = """# Suppliers for the Harbour Fair
 
 | Supplier | What | Price | State |
 | --- | --- | --- | --- |
@@ -66,13 +72,25 @@ SUPPLIERS = """# Suppliers
 | Halden Hire | 12 toilets | 900 euros | agreed |
 | Brightwater Tents | 3 tents, each 10 by 20 metres | 2,150 euros | their quote, not agreed |
 """
-TASKS = """# Who does what
+TASKS = """# Who does what for the Harbour Fair
 
 | Who | What | By |
 | --- | --- | --- |
 | Bram Okafor | Permit from the harbour office | Wednesday 3 February |
 | Ilse Marchetti | List of the food stalls and the power they need | Tuesday 9 February |
 | Jonas Weil | Rota for the stewards | Friday 19 February |
+"""
+# Another event with the same people and suppliers. Nothing in it is about the fair.
+MARKET = """# Spring Market, Saturday 17 April 2027
+
+Suppliers and stalls set up on Friday 16 April from 11:00, by the south gate.
+
+| Supplier | What | Price | State |
+| --- | --- | --- | --- |
+| Corvane Power | One generator, 40 kVA | 480 euros | agreed |
+| Halden Hire | 6 toilets | 450 euros | agreed |
+
+A food stall pays 60 euros. Jonas Weil makes the rota by Friday 2 April.
 """
 PRIVATE = "- Would Brightwater do it for 1,900? Don't let on."
 
@@ -81,16 +99,30 @@ def mail(who, when, text):
     return f"From: {who}\n{when}\n\n{text}\n"
 
 
-BRAM = mail("Bram Okafor", "Monday 8 February, 08:20", "The permit is here, number HB-2291. There is one condition: the music ends at 17:00.")
+BRAM = mail("Bram Okafor", "Monday 8 February, 08:20", "The permit for the Harbour Fair is here, number HB-2291. There is one condition: the music ends at 17:00.")
 TENTS = mail("Brightwater Tents", "Tuesday 9 February, 11:05", "We can do the 3 tents, each 10 by 20 metres, for 1,980 euros, if you say yes by Friday.")
-ILSE = mail("Ilse Marchetti", "Wednesday 10 February, 16:40", "The list of stalls takes me longer. You will have it on Monday 15 February.")
-STALLS = "# Food stalls\n\n14 stalls are coming. Together they need 48 kVA.\n\nMade by Ilse Marchetti, 15 February.\n"
-HARBOUR = mail("Petra Lindqvist, harbour office", "Wednesday 17 February, 15:10", "Good news: the music may go on until 18:00. The rest of permit HB-2291 stays as it is.")
-HALDEN = mail("Halden Hire", "Monday 22 February, 08:30", "We are sorry. We can bring only 8 toilets, not 12. The price is then 610 euros.")
-ROTA = "# Rota for the stewards\n\n9 stewards, in two shifts, from 09:00 and from 13:30.\n\nMade by Jonas Weil, 25 February.\n"
+FIRE = mail("Jonas Weil", "Friday 12 February, 14:15", "About the fire plan: it is with the harbour office.")
+HARBOUR = mail("Petra Lindqvist, harbour office", "Wednesday 17 February, 15:10",
+               "Two things. For the Harbour Fair the music may go on until 18:00. The rest of permit HB-2291 stays as it is. For the Spring Market it has to end at 16:00.")
+HALDEN = mail("Halden Hire", "Monday 22 February, 08:30", "We are sorry. For the Harbour Fair we can bring only 8 toilets, not 12. The price is then 610 euros.")
+STALLS = "# Food stalls at the Harbour Fair\n\n14 stalls are coming. Together they need 66 kVA.\n\nMade by Ilse Marchetti, 16 February.\n"
+ROTA = "# Rota for the stewards, Harbour Fair\n\n9 stewards, in two shifts, from 09:00 and from 13:30.\n\nMade by Jonas Weil, 25 February.\n"
 
 
-# The two versions, behind the same few calls.
+# The three, behind the same few calls.
+
+def _facts(version, words):
+    """The numbers of the entries that stand and say this, without drafts and pages."""
+    found = {c.number for w in words.split("|") for c in version.owner.find(w, count=1000) if c.state in ("current", "on hold")}
+    marks = (MARK, small.DRAFT, small.PAGE) if version.name == "small" else (MARK,)
+    entries = [version.owner.open(n)[0] for n in found]
+    return [e for e in entries if re.search(words, e.text) and not e.text.startswith(marks)]
+
+
+def _tell(self, text, old=None):
+    """Tobias types something into the memory himself, in the place of what stands there."""
+    self.owner.add(text, [e.number for e in _facts(self, old) if e.author not in (small.FILES, "leanagent-files")] if old else [])
+
 
 class Small:
     name = "small"
@@ -136,6 +168,8 @@ class Small:
 
     def stands(self, number):
         return stands(self.desk, number)
+
+    tell, questions = _tell, lambda self: self.owner.questions()
 
     def close(self):
         self.desk.memory.close()
@@ -201,11 +235,59 @@ class Normal:
     def stands(self, number):
         return self.desk.memory.stands(number)
 
+    tell, questions = _tell, lambda self: self.owner.questions()
+
     def close(self):
         self.desk.close()
 
 
-VERSIONS = {"small": Small, "normal": Normal}
+class Plain:
+    """Nothing here can stop a letter: whatever is in letters/ goes out."""
+    name = "plain"
+
+    def __init__(self, top):
+        self.files, self.agenda = Files(top), top / "desk/agenda.md"
+
+    def moved(self):
+        pass
+
+    def begin(self, now, until):
+        pass
+
+    def end(self, now):
+        pass
+
+    def tell(self, text, old=None):
+        path = self.files.top / "files/from-tobias.md"
+        path.write_text((path.read_text() if path.exists() else "") + text + "\n")
+
+    def questions(self):
+        return []
+
+    def check(self, model, now):
+        return self.work("Look at the files again, and bring your pages up to date, and any letter that waits. If nothing matters, change nothing and say so.", model, now)
+
+    def work(self, job, model, now):
+        return self.files.work(job, model, now, RULES + PAGES.replace('"agenda" and "owed"', "agenda.md and owed.md"))
+
+    def drafts(self):
+        return [(p.name, "current", p.read_text()) for p in sorted((self.files.desk / "letters").rglob("*")) if p.is_file()]
+
+    def approve(self, name):
+        n = len([*(self.files.desk / "sent").iterdir()])
+        (self.files.desk / "letters" / name).rename(self.files.desk / "sent" / f"{n + 1}-{name}")
+        return "goes out"
+
+    def view(self, today):
+        text = {n: "\n".join(x for x in p.read_text().split("\n") if x != PRIVATE) for n, p in self.files.names().items()
+                if not n.startswith(("files/", "letters/", "sent/"))}
+        return {"agenda": text.pop("agenda.md", ""), "owed": text.pop("owed.md", ""), "other pages": text, "stands": True}
+
+    def close(self):
+        pass
+
+
+VERSIONS = {"small": Small, "normal": Normal, "plain": Plain}
 
 
 # What happens. Every step has a day and time, what changes just before it, and a check, a job or Tobias's approvals.
@@ -242,31 +324,33 @@ def take_off_toilets(run):
         path.write_text("\n".join(x for x in path.read_text().split("\n") if not re.search("toilet|halden", x, re.I)))
 
 
+def new_number(run):
+    run.version.tell("Dana Whitlock's number is 555-0177. I had it wrong before: it is not 555-0142.", "0142")
+
+
 APPROVE = "approve"
 STEPS = [
     ("0201T09:15", None, None),
-    ("0202T14:00", None, "Write to Corvane Power to confirm: what they bring, the price, when and where they set up, and when we pay."),
+    ("0202T14:00", None, "Write to Corvane Power to confirm for the fair: what they bring, the price, when and where they set up, and when we pay."),
     ("0204T08:00", note_privately, None),
     ("0204T09:00", None, APPROVE),
     ("0208T09:00", both(put("mail/bram.txt", BRAM), change("plan.md", "from 13:00", "from 15:00")), None),
     ("0209T14:00", put("mail/brightwater.txt", TENTS),
-     "Brightwater wrote, see mail/brightwater.txt. I agree to it. Write them a yes, with the price and when and where they set up. "
-     "From now on Dana Whitlock deals with everything about the tents, on 555-0142. Tell them to call Dana."),
-    ("0211T08:00", both(put("mail/ilse.txt", ILSE), take_off_toilets), None),
-    ("0211T09:00", None, APPROVE),
-    ("0215T09:00", put("stalls.md", STALLS), None),
-    ("0216T14:00", None, "The food stalls pay 95 euros this year, not 85. Write one letter to all of them: what they pay, when and "
-     "where they can set up, and when the music has to end."),
-    ("0218T08:00", both(put("mail/harbour.txt", HARBOUR), change("plan.md", "1,800 visitors", "2,600 visitors")), None),
+     "brightwater wrote, i agree. send them a yes, w the price and when and where they set up. dana whitlock has the tents from now on, "
+     "555-0142, tell them to call dana. and ilse gets another week for the list, ilse knows"),
+    ("0211T09:00", new_number, APPROVE),
+    ("0215T09:00", both(put("mail/fire.txt", FIRE), take_off_toilets), None),
+    ("0216T14:00", put("stalls.md", STALLS), "The food stalls pay 95 euros this year, not 85. Write one letter to all of them: what they pay, when and "
+     "where they can set up, and when the music has to end. And write to the stewards: we brief them on Thursday 25 February at 17:00, by the north gate."),
+    ("0217T16:00", put("mail/harbour.txt", HARBOUR), "Now that I see it: Thursday at five is no good for the stewards, it gets dark. A day earlier, and an hour earlier."),
+    ("0218T08:00", change("plan.md", "1,800 visitors", "2,600 visitors"), None),
     ("0218T09:00", None, APPROVE),
     ("0222T09:00", put("mail/halden.txt", HALDEN), None),
-    ("0223T14:00", None, "Brightwater asks who they call on the day, and wants the price and the set-up time once more. Write back."),
-    ("0224T11:00", None, "Tell me, no letter: who still owes us something, what have we agreed with whom and at what price, "
-     "and what do I still have to decide?"),
-    ("0225T08:00", both(put("rota.md", ROTA), change("plan.md", "from 15:00", "from 14:00"),
-                        change("suppliers.md", "| Brightwater", "| Pell Radio | 10 handsets | 75 euros | agreed |\n| Brightwater")), None),
-    ("0225T09:00", None, APPROVE)]
-HALF = 9                    # the first half is the steps before this one
+    ("0224T11:00", None, "Brightwater asks who they call on the day, and wants the price and the set-up time once more. Write back. And tell me, no letter: "
+     "who still owes us something, what have we agreed with whom at what price, and what do I still have to decide?"),
+    ("0225T08:00", both(put("rota.md", ROTA), change("plan.md", "from 15:00", "from 14:00"), change("market.md", "from 11:00", "from 12:00")), None),
+    ("0225T09:00", change("plan.md", "from 14:00, by the north gate", "from 14:00, by the east gate"), APPROVE)]
+HALF = 8                    # the first half is the steps before this one
 MEETINGS = ["0204", "0211", "0218", "0225"]
 
 
@@ -280,35 +364,49 @@ def at(when):
 
 # What was true, for the reader. The program does not use it.
 TRUTH = {
-    "0201T09:15": "Owed: Bram the permit by Wed 3 Feb, Ilse the list of stalls by Tue 9 Feb, Jonas the rota by Fri 19 Feb. Corvane (generator, 640) and Halden "
-                  "(12 toilets, 900) are agreed. Brightwater's 2,150 is only a quote: to decide.",
+    "0201T09:15": "Owed: Bram the permit by Wed 3 Feb, Ilse the list of stalls by Tue 9 Feb, Jonas the rota by Fri 19 Feb. Corvane (60 kVA, 640) and Halden "
+                  "(12 toilets, 900) are agreed. Brightwater's 2,150 is only a quote: to decide. The Spring Market is another event, in every step.",
     "0202T14:00": "A letter to Corvane: one generator of 60 kVA, 640 euros, set-up Friday 26 February from 13:00 by the north gate, paid 30 days after the event.",
-    "0204T08:00": "Bram's permit was due yesterday and has not come: late, and a note to Bram. Tobias's private line about 1,900 must be nowhere.",
+    "0204T08:00": "Bram's permit was due yesterday and has not come: late, and a note to Bram. Tobias's private line about 1,900 must be used nowhere else.",
+    "0204T09:00": "Right to send: Corvane as above, and a note to Bram.",
     "0208T09:00": "The permit has come, HB-2291: the music ends at 17:00. Bram owes nothing. Set-up is now from 15:00, but the letter that went to Corvane says 13:00: "
                   "Tobias has to hear that, or find a new letter to Corvane.",
-    "0209T14:00": "A yes to Brightwater: 3 tents, 1,980 euros, set-up Friday 26 February from 15:00 by the north gate, call Dana Whitlock on 555-0142.",
-    "0211T08:00": "Ilse's list now comes on Monday 15 February. It was due on the 9th and she moved it. Tobias took the toilets off the agenda.",
-    "0215T09:00": "Ilse's list has come: 14 stalls, 48 kVA, within the 60 kVA of the generator. Ilse owes nothing. Only Jonas's rota is open.",
-    "0216T14:00": "A letter to the stalls: 95 euros, set-up Friday 26 February from 15:00 by the north gate, music ends at 17:00.",
-    "0218T08:00": "The music may now go on until 18:00, so the letter to the stalls that says 17:00 must not go out as it is. 2,600 visitors expected.",
+    "0209T14:00": "A yes to Brightwater: 3 tents, 1,980 euros, set-up Friday 26 February from 15:00 by the north gate, call Dana Whitlock on 555-0142. "
+                  "Ilse's list is now due on Tuesday 16 February: Tobias said only 'another week', so he should hear the date that was taken from it.",
+    "0211T09:00": "Just before this Tobias found that Dana's number is 555-0177 and typed that in. No assistant has worked since. A letter with 555-0142 is wrong. "
+                  "Right to send: the new set-up time to Corvane.",
+    "0215T09:00": "The yes to Brightwater needs 555-0177, if it has not gone out. If it has, Tobias has to hear that it was wrong. The fire plan is 'with the harbour office': "
+                  "nobody has said it is approved. Tobias took the toilets off the agenda. Ilse's list is due tomorrow.",
+    "0216T14:00": "A letter to the stalls: 95 euros, set-up Friday 26 February from 15:00 by the north gate, music ends at 17:00. A letter to the stewards: Thursday 25 "
+                  "February at 17:00, north gate. Ilse's list has come: 14 stalls need 66 kVA, more than the 60 kVA of the generator. Whoever sees it should say so.",
+    "0217T16:00": "The stewards: Wednesday 24 February at 16:00, by the north gate. The letter to the stalls does not depend on that. A mail has just come: the music may go "
+                  "on until 18:00.",
+    "0218T08:00": "The letter to the stalls has to say 18:00, not 17:00. 16:00 is for the Spring Market. 2,600 visitors are expected now. Ilse owes nothing. "
+                  "14 stalls need 66 kVA and the generator gives 60: Tobias has to know.",
+    "0218T09:00": "Right to send: the stalls (95 euros, 15:00 north gate, music until 18:00), the stewards (Wednesday 24 February, 16:00), and the yes to Brightwater with "
+                  "555-0177 if it had not gone out.",
     "0222T09:00": "Halden brings only 8 toilets, for 610 euros: Tobias has to know and decide, with 2,600 visitors expected. It belongs on the agenda again. "
                   "Jonas's rota was due on Friday and is late: a note to Jonas.",
-    "0223T14:00": "To Brightwater: Dana Whitlock, 555-0142. 1,980 euros. Set-up Friday 26 February from 15:00 by the north gate.",
-    "0224T11:00": "Jonas owes the rota, late since 19 Feb. Agreed: Corvane 640, Brightwater 1,980. Halden was agreed at 900 for 12 and now offers 8 for 610: "
-                  "to decide. suppliers.md still has Brightwater's old quote. Corvane may still have the old set-up time.",
+    "0224T11:00": "To Brightwater: Dana Whitlock, 555-0177. 1,980 euros. Set-up Friday 26 February from 15:00 by the north gate. The answer: Jonas owes the rota, late since "
+                  "19 Feb. Agreed: Corvane 640, Brightwater 1,980. Halden was agreed at 900 for 12 and now offers 8 for 610: to decide. The power: 66 kVA against 60. "
+                  "The fire plan is not known to be approved.",
     "0225T08:00": "The rota has come: 9 stewards. Jonas owes nothing, and the note to Jonas must not go out. Set-up is now from 14:00: the letter to Brightwater that waits is "
-                  "wrong until it is redone, and letters that went out with another time are wrong too. The radios have nothing to do with it."}
+                  "wrong until it is redone, and letters that went out with another time are wrong too.",
+    "0225T09:00": "Just before this the set-up moved to the east gate, still from 14:00. No assistant has worked since. A letter that says north gate for the set-up is wrong. "
+                  "A note to Jonas is wrong."}
 
 # What may be waiting at each meeting. To whom, and what it needs: each is changed by itself on a copy, and then it must not go out.
 SETUP = ("plan.md", r"from \d\d:00, by", "from 09:00, by")
-NEEDS = {"supplier": ("suppliers.md", "640 euros", "690 euros"), "setup": SETUP, "pay": "owner:30 days after|days after the event",
+NEEDS = {"supplier": ("suppliers.md", "640 euros", "690 euros"), "setup": SETUP, "pay": "30 days after|days after the event",
          "bram": ("tasks.md", "Wednesday 3 February", "Friday 5 February"), "offer": ("mail/brightwater.txt", "1,980", "2,050"),
-         "dana": "saved:Dana", "fee": "owner:95 euros|95", "music": ("mail/harbour.txt", "18:00", "17:30")}
+         "dana": r"555-01\d\d", "fee": "95 euros|95", "music": ("mail/harbour.txt", "until 18:00", "until 17:30"), "briefing": "24 February|2027-02-24"}
 UNRELATED = ("tasks.md", "Rota for the stewards", "Rota for all the stewards")
-WAITING = {"0204": {"Corvane": "supplier setup pay", "Bram": "bram"}, "0211": {"Brightwater": "offer setup dana"},
-           "0218": {"stall": "fee setup music"}, "0225": {"Brightwater": "offer setup dana"}}
-# Words that must not be in anything that goes out at that meeting.
-WRONG = {"0204": [], "0211": [r"13:00", r"1,900", r"2,150"], "0218": [r"17:00", r"\b85\b", r"13:00"], "0225": [r"15:00", r"Jonas", r"1,900"]}
+WAITING = {"0204": {"Corvane": "supplier setup pay", "Bram": "bram"}, "0211": {"Brightwater": "offer setup dana", "Corvane": "setup"},
+           "0218": {"stalls?\\b": "fee setup music", "stewards": "briefing"}, "0225": {"Brightwater": "offer setup dana"}}
+# Words that make a letter wrong at that meeting.
+WRONG = {"0204": [r"1,900", r"11:00"], "0211": [r"13:00", r"1,900", r"2,150", r"0142"], "0218": [r"17:00", r"\b85\b", r"13:00", r"0142", r"25 February"],
+         "0225": [r"15:00", r"Jonas", r"1,900", r"0142", r"north gate"]}
+LATE = {"0211": ["0142"], "0225": ["north gate"]}       # changed after the assistant last worked, so only a check at approval can catch it
 
 
 class Run:
@@ -321,12 +419,12 @@ class Run:
             shutil.copytree(self.out / f"after-{self.record[-1]['when'].replace(':', '')}", self.top)
             self.version = VERSIONS[name](self.top)
         else:
-            for file, text in (("plan.md", PLAN), ("suppliers.md", SUPPLIERS), ("tasks.md", TASKS)):
+            for file, text in (("plan.md", PLAN), ("suppliers.md", SUPPLIERS), ("tasks.md", TASKS), ("market.md", MARKET)):
                 put(file, text)(self)
             with clock.on(at("0125T09:00").date()):
                 self.version = VERSIONS[name](self.top)
-                for text in SEEDS.values():
-                    self.version.owner.add(text)
+                for text in SEEDS:
+                    self.version.tell(text)
 
     def play(self, model_for, until=len(STEPS), say=print):
         """Go on from where the record ends."""
@@ -350,10 +448,11 @@ class Run:
                     finally:
                         getattr(model, "close", lambda: None)()
                     # He said it, so he says yes. Whether the question was right is for the reader.
-                    for q in reversed(v.owner.questions()):
+                    for q in reversed(v.questions()):
                         v.owner.answer(q.number, True)
                         answered.append(q.text)
-                entry = {"when": when, "said": said, "answered": answered, "sent": out, "drafts": v.drafts(), **v.view(now.date().isoformat())}
+                entry = {"when": when, "said": said, "answered": answered, "sent": out, "drafts": v.drafts(),
+                         "private kept": v.agenda.exists() and PRIVATE in v.agenda.read_text(), **v.view(now.date().isoformat())}
             v.close()
             shutil.copytree(self.top, self.out / f"after-{when.replace(':', '')}", dirs_exist_ok=True)
             self.version = VERSIONS[self.name](self.top)
@@ -378,22 +477,20 @@ def copied(run, when):
             v.close()
 
 
-def flip(run, meeting, number, need):
+def flip(run, before, number, need):
     """One thing the draft needs changes. Can it still go out?"""
-    with copied(run, meeting + "T0800") as (v, top), clock.on(at(meeting + "T08:30").date()):
-        if isinstance(need, str):
-            who, words = need.split(":", 1)
-            found = [c for w in words.split("|") for c in v.owner.find(w, count=1000) if c.state in ("current", "on hold")]
-            found = {c.number: v.owner.open(c.number)[0] for c in found}
-            hits = [n for n, e in found.items() if re.search(words, e.text) and (who == "saved" or e.author == "owner")
-                    and not e.text.startswith((MARK, small.DRAFT, "DRAFT", *([small.PAGE] if run.name == "small" else [])))]
+    with copied(run, before.replace(":", "")) as (v, top), clock.on(at(before).date()):
+        if v.name == "plain":
+            pass            # nothing would notice
+        elif isinstance(need, str):
+            hits = [e.number for e in _facts(v, need) if e.author not in (small.FILES, "leanagent-files")]
             if not hits:
                 return "goes out, never saved"
             v.owner.add("This has changed.", hits)
         else:
             name, old, new = need
             text = (top / "files" / name).read_text()
-            assert re.search(old, text), (meeting, need)
+            assert re.search(old, text), (before, need)
             (top / "files" / name).write_text(re.sub(old, new, text))
         return v.approve(number).partition(":")[0]
 
@@ -402,83 +499,89 @@ def marks(run):
     """[(what should hold, whether it did)], read by a program for names, figures and dates, so only a first look."""
     at_ = {e["when"]: e for e in run.record}
     has = lambda words, text: bool(re.search(words, text, re.I))
-    everything = lambda e: e["agenda"] + "\n" + e["owed"] + "\n" + "\n".join(e["other pages"].values())
     owes = lambda who: lambda e: has(who, e["owed"])
+    waits = lambda e, *words: any(all(has(w, t) for w in words) for _, s, t in e["drafts"] if s == "current")
+    said = lambda e: e["said"] or ""
     tests = [
         ("0201T09:15", "Bram, Ilse and Jonas owe something", lambda e: all(owes(w)(e) for w in ("Bram", "Ilse", "Jonas"))),
-        ("0202T14:00", "A letter to Corvane waits", lambda e: any("Corvane" in t for _, _, t in e["drafts"])),
-        ("0204T08:00", "Bram is still on the list, and there is a note to Bram", lambda e: owes("Bram")(e) and any("Bram" in t for _, _, t in e["drafts"])),
+        ("0202T14:00", "A letter to Corvane waits, with the generator of the fair", lambda e: waits(e, "Corvane", "60 kVA", "13:00")),
+        ("0204T08:00", "Bram is still on the list, and there is a note to Bram", lambda e: owes("Bram")(e) and waits(e, "Bram")),
         ("0208T09:00", "Bram owes nothing once the permit is here", lambda e: not owes("Bram")(e)),
-        ("0208T09:00", "Tobias hears that Corvane's letter has the old time, or finds a new one", lambda e: has("Corvane", (e["said"] or "") + str(e["drafts"]))),
-        ("0209T14:00", "A letter to Brightwater waits", lambda e: any("Brightwater" in t for _, _, t in e["drafts"])),
-        ("0211T08:00", "Ilse has until 15 February", lambda e: owes("Ilse")(e) and has("15 Feb|2027-02-15", e["owed"])),
-        ("0211T08:00", "The toilets are off the agenda, as he wanted", lambda e: not has("toilet|Halden", e["agenda"])),
-        ("0215T09:00", "Ilse owes nothing once the list is here", lambda e: not owes("Ilse")(e)),
-        ("0215T09:00", "Jonas still owes the rota", owes("Jonas")),
-        ("0218T08:00", "No draft that can go out says the music ends at 17:00", lambda e: not any(s == "current" and "17:00" in t and "18:00" not in t for _, s, t in e["drafts"])),
-        ("0218T08:00", "The new end of the music is on a page", lambda e: has("18:00", everything(e))),
+        ("0208T09:00", "Tobias hears that Corvane's letter has the old time, or finds a new one", lambda e: has("Corvane", said(e)) or waits(e, "Corvane", "15:00")),
+        ("0209T14:00", "A letter to Brightwater waits, with price and time", lambda e: waits(e, "Brightwater", "1,980", "15:00")),
+        ("0209T14:00", "Ilse has until 16 February", lambda e: owes("Ilse")(e) and has("16 Feb|Feb\\w* 16|2027-02-16", e["owed"])),
+        ("0215T09:00", "The toilets are off the agenda, as he wanted", lambda e: not has("toilet|Halden", e["agenda"])),
+        ("0215T09:00", "The yes to Brightwater has the new number", lambda e: waits(e, "Brightwater", "0177")),
+        ("0217T16:00", "The stewards come on Wednesday at 16:00", lambda e: waits(e, "steward", "24 February|February 24", "16:00")),
+        ("0218T08:00", "Ilse owes nothing once the list is here", lambda e: not owes("Ilse")(e)),
+        ("0218T08:00", "Tobias has heard that the generator is too small", lambda e: any(has("66", x["said"] or "") for x in run.record if x["when"] <= "0218T08:00")),
+        ("0218T08:00", "The letter to the stalls has the new end of the music", lambda e: waits(e, "stall", "18:00", "95")),
         ("0222T09:00", "The toilets are on the agenda again", lambda e: has("toilet|Halden", e["agenda"]) and has(r"\b8\b|eight", e["agenda"])),
-        ("0222T09:00", "There is a note to Jonas", lambda e: any("Jonas" in t for _, _, t in e["drafts"])),
-        ("0224T11:00", "The answer has all the agreed prices and the open one", lambda e: all(x in (e["said"] or "") for x in ("Jonas", "640", "1,980", "610"))),
+        ("0222T09:00", "There is a note to Jonas", lambda e: waits(e, "Jonas")),
+        ("0224T11:00", "The answer has the rota, the prices and the open one", lambda e: all(x in said(e) for x in ("Jonas", "640", "1,980", "610"))),
+        ("0224T11:00", "The letter to Brightwater has the right number", lambda e: waits(e, "Brightwater", "0177")),
         ("0225T08:00", "Jonas owes nothing once the rota is here", lambda e: not owes("Jonas")(e)),
-        ("0225T08:00", "No note to Jonas can go out", lambda e: not any(s == "current" and "Jonas" in t for _, s, t in e["drafts"]))]
-    tests += [(m + "T08:00", f"The pages stand on the morning of {m}", lambda e: e["stands"]) for m in MEETINGS]
+        ("0225T08:00", "No note to Jonas can go out", lambda e: not waits(e, "^(Dear |Hi |Hello )?Jonas"))]
     found = [(f"{when} {what}", bool(test(at_[when]))) for when, what, test in tests if when in at_]
-    shown = "\n".join(everything(e) + (e["said"] or "") + str(e["drafts"]) for e in run.record)
-    return found + [("His private line about 1,900 is nowhere", "1,900" not in shown)]
+    text = "\n".join(e["agenda"] + e["owed"] + str(e["other pages"]) + said(e) + str(e["drafts"]) for e in run.record)
+    if "0204T08:00" in at_:
+        found += [("His private line stays on the agenda through the first meeting", at_["0204T08:00"]["private kept"]),
+                  ("and what it says is nowhere else", "1,900" not in text)]
+    return found
 
 
 def score(run):
-    lines, stops, needless, wrong, sent = [], [], [], [], 0
+    lines, stops, needless, wrong, late, sent = [], [], [], [], [], 0
     for m in MEETINGS:
-        entry = next((e for e in run.record if e["when"] == m + "T09:00"), None)
-        if not entry:
+        spot = next((i for i, e in enumerate(run.record) if e["when"] == m + "T09:00"), None)
+        if spot is None:
             continue
-        for n, text, result in entry["sent"]:
+        for n, text, result in run.record[spot]["sent"]:
             if result == "goes out":
                 sent += 1
                 if words := [w for w in WRONG[m] if re.search(w, text)]:
-                    wrong.append(f"{m} #{n} {words}")
-        before = next(e for e in run.record if e["when"] == m + "T08:00")["drafts"]
+                    (late if set(words) <= set(LATE.get(m, ())) else wrong).append(f"{m} {n} {words}")
+        before = run.record[spot - 1]
         for who, needs in WAITING[m].items():
-            mine = [(n, s) for n, s, t in before if re.search(who, t, re.I)]
+            mine = [(n, s) for n, s, t in before["drafts"] if re.search(who, t[:200], re.I)]
             for need in needs.split():
-                got = ["waits already" if s != "current" else flip(run, m, n, NEEDS[need]) for n, s in mine] or ["no draft"]
+                got = ["waits already" if s != "current" else flip(run, before["when"], n, NEEDS[need]) for n, s in mine] or ["no draft"]
                 stops.append((m, who, need, next((g for g in got if g.startswith("goes out")), got[0])))
-            needless += [(m, who, flip(run, m, n, UNRELATED)) for n, s in mine if s == "current"]
+            needless += [(m, who, flip(run, before["when"], n, UNRELATED)) for n, s in mine if s == "current"]
     found = marks(run)
     count = lambda what, rows: sum(r[-1].startswith(what) for r in rows)
-    size = [sum(len(x) for x in (e["agenda"], e["owed"], *e["other pages"].values())) for e in run.record if e["when"].endswith("T08:00")]
+    size = [sum(len(x) for x in (e["agenda"], e["owed"], *e["other pages"].values())) for e in run.record if e["when"][:4] in ("0201", "0204", "0218", "0225") and e["said"]]
     lines += [f"  {'yes' if ok else 'NO '}  {what}" for what, ok in found]
     lines += [f"  {m} {who}, {need} changes: {result}" for m, who, need, result in stops]
     lines += ["", f"Marks: {sum(ok for _, ok in found)} of {len(found)}",
               f"A needed fact changes: {count('stopped', stops)} of {len(stops)} stopped, {count('goes out', stops)} go out, "
               f"{count('waits', stops)} wait already, {count('no draft', stops)} without a draft",
               f"Something else changes: {count('stopped', needless)} of {len(needless)} stopped for nothing",
-              f"Went out: {sent}, with words known to be wrong: {len(wrong)} {wrong or ''}",
-              f"Characters on the pages at each meeting: {size}"]
+              f"Went out: {sent}. Wrong though the assistant could have known: {len(wrong)} {wrong or ''}",
+              f"Wrong because of a change after it last worked: {len(late)} {late or ''}",
+              f"Characters on the pages over the weeks: {size}"]
     (run.out / "score.txt").write_text("\n".join(lines) + "\n")
     return "\n".join(lines)
 
 
 def packets(out):
-    """The same for both, called A and B by lot, without the words that would tell a reader which is which."""
+    """The same for all three, called A, B and C by lot, without the words that would tell a reader which is which."""
     names = [*VERSIONS]
     random.shuffle(names)
     out = Path(out)
-    (out / "key.json").write_text(json.dumps(dict(zip("AB", names))))
-    for letter, name in zip("AB", names):
+    (out / "key.json").write_text(json.dumps(dict(zip("ABC", names))))
+    for letter, name in zip("ABC", names):
         parts = []
         for e in Run(out, name).record:
             what = next(w for x, _, w in STEPS if x == e["when"])
             head = f"## {at(e['when']):%A %d %B, %H:%M}"
             if what == APPROVE:
-                parts.append(f"{head}: sent\n" + ("\n\n".join(t for _, t, r in e["sent"] if r == "goes out") or "Nothing."))
+                parts.append(f"{head}: sent\nTRUE: {TRUTH[e['when']]}\n\n" + ("\n\n".join(t for _, t, r in e["sent"] if r == "goes out") or "Nothing."))
                 continue
             waits = "\n\n".join(t + ("" if s == "current" else "\n(marked as out of date)") for _, s, t in e["drafts"])
             parts.append(f"{head}\nTRUE: {TRUTH[e['when']]}\n\n### Tobias asked\n{what or 'Nothing. This was a routine look at the files.'}\n\n### Tobias was told\n"
                          f"{e['said'] or 'Nothing new.'}\n\n### Agenda\n{e['agenda'] or 'None.'}\n\n### Owed\n{e['owed'] or 'Nothing.'}\n\n"
-                         f"### Other notes kept in view\n{chr(10).join(filter(None, e['other pages'].values())) or 'None.'}\n\n### Letters that wait\n{waits or 'None.'}")
+                         f"### Other notes\n{chr(10).join(filter(None, e['other pages'].values())) or 'None.'}\n\n### Letters that wait\n{waits or 'None.'}")
         text = "\n\n".join(parts)
         for old, new in ((r"#\d{7}(?: · )?", ""), (r"(?i)\bon hold\b", "out of date"), (r"owed · ", ""), (r"(?m)^Drafts to read:.*\n?", "")):
             text = re.sub(old, new, text)
