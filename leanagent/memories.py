@@ -81,7 +81,7 @@ class Look:
 
 
 def _shown(look):
-    return look.state, sorted(c.shown for c in look.unlisted)
+    return look.state, sorted(c.shown for c in look.unlisted), [q.number for q in look.asked]
 
 
 class AgentMemory:
@@ -156,11 +156,7 @@ class AgentMemory:
     def release(self, number, look=None):
         owner = self.memory.owner()
         with owner.reply():     # nobody else can save anything until this ends
-            now = self.look(number)
-            if now.asked:
-                raise PermissionError(f"Whether it still stands depends on question"
-                                      f" #{now.asked[0].number}. Answer that first.")
-            if look and _shown(now) != _shown(look):
+            if look and _shown(self.look(number)) != _shown(look):
                 raise PermissionError("Something it may rest on changed just now. Look at it again.")
             with owner.release(number) as text:
                 yield text

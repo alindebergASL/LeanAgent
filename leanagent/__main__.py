@@ -5,7 +5,7 @@ import sqlite3
 import sys
 import unicodedata
 
-from .desk import AnswerFirst, Desk, Refused, ReviewFirst, figures, still_said
+from .desk import Desk, Refused, ReviewFirst, figures, still_said
 from .memories import MEMORIES
 from .models import choose
 
@@ -51,7 +51,7 @@ def _head(number, look):
     alarm = (", but SOMETHING CHANGED" if gone_out else ", but CHECK IT FIRST") if look.unlisted else ""
     head = [f"#{number}", look.state + alarm]
     if look.asked:
-        head.append(f"WAITS FOR YOUR ANSWER to {', '.join(f'question #{q.number}' for q in look.asked)}")
+        head.append(f"DEPENDS ON YOUR ANSWER to {', '.join(f'question #{q.number}' for q in look.asked)}")
     if look.labels:
         head.append(f"LIMITED TO {', '.join(look.labels)}")
     if look.rests_on:
@@ -147,14 +147,17 @@ def listing(drafts):
     return "\n\n".join(parts)
 
 
-def review(first, desk="DESK"):
-    """What `approve` prints when it stops for a ReviewFirst."""
-    look, desk = first.look, shlex.quote(str(desk))
+def review(first, desk="DESK", questions=()):
+    """What `approve` prints when it stops for a ReviewFirst. `questions` are the desk's."""
+    look = first.look
+    asked = asking([q for q in questions if q[0] in look.asked], desk)
+    desk = shlex.quote(str(desk))
     return "\n".join([
         f"NOT APPROVED YET. Draft #{first.number} may be out of date.", *_still(look, look.unlisted), "",
-        "The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
+        *(["Whether it is right depends on this:", asked, ""] if asked else []),
+        *(["The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
         " draft's list of sources, so check whether the draft depends on it.",
-        *_changes(_together(look.unlisted)), "",
+        *_changes(_together(look.unlisted)), ""] if look.unlisted else []),
         "The whole draft:", *_barred(look.text), "",
         f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
         f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])
@@ -195,12 +198,8 @@ def _run(args):
         case "approve":
             try:
                 path = desk.approve(args.number, args.unchanged)
-            except AnswerFirst as first:
-                asked = {q.number for q in first.look.asked}
-                print(f"{first}\n\n" + asking([x for x in desk.questions() if x[0].number in asked], args.desk))
-                sys.exit(3)
             except ReviewFirst as first:
-                print(review(first, args.desk))
+                print(review(first, args.desk, desk.questions()))
                 sys.exit(3)
             print(f"Approved: {path}. Nothing was sent.")
 

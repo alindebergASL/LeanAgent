@@ -23,16 +23,7 @@ class ReviewFirst(Refused):
     def __init__(self, number, look, code):
         self.number, self.look, self.code = number, look, code
         super().__init__(f"Not approved yet. #{number} may be out of date: something the assistant had read"
-                         " has changed. Look at the change first.")
-
-
-class AnswerFirst(Refused):
-    """The assistant asked whether a fact changed, and the draft stands or falls with the answer."""
-
-    def __init__(self, number, look):
-        self.number, self.look = number, look
-        super().__init__(f"Not approved yet. Whether #{number} still stands depends on"
-                         f" question #{look.asked[0].number}. Answer that first.")
+                         " has changed or may have. Look at that first.")
 
 
 FIGURE = re.compile(r"\d+(?:[.,:/-]\d+)*")
@@ -192,7 +183,7 @@ class Desk:
 
     def approve(self, number, reviewed=None):
         """Copy a draft into approved/, if everything it rests on still stands. If something
-        else its writer had read has changed, raises ReviewFirst and writes nothing, until it is
+        else its writer had read has changed, or an open question decides whether it stands, raises ReviewFirst and writes nothing, until it is
         called with the code from that. A new change makes a new code.
 
         Entries are never edited, so its number stands for exactly the words the owner read.
@@ -205,10 +196,8 @@ class Desk:
             raise Refused(f"#{number} is already approved.")
         try:
             look = self.look(number)
-            if look.asked:
-                raise AnswerFirst(number, look)
             with self.memory.release(number, look) as text:
-                if look.unlisted and reviewed != (code := _code(number, look.unlisted)):
+                if (look.unlisted or look.asked) and reviewed != (code := _code(number, look)):
                     raise ReviewFirst(number, look, code)
                 if look.unlisted:
                     self._reviewed.add(number, [c.shown for c in look.unlisted])
@@ -220,6 +209,7 @@ class Desk:
         return path
 
 
-def _code(number, changes):
-    """Short, the same every time, and different for any other draft or set of changes."""
-    return hashlib.sha256(repr((number, sorted(c.shown for c in changes))).encode()).hexdigest()[:6]
+def _code(number, look):
+    """Short, the same every time, and different for any other draft, set of changes or questions."""
+    seen = number, sorted(c.shown for c in look.unlisted), sorted(q.number for q in look.asked)
+    return hashlib.sha256(repr(seen).encode()).hexdigest()[:6]

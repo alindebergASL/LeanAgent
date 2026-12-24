@@ -81,7 +81,8 @@ The assistant sees only memory entries that have no labels, until you allow more
   If such an entry changes, the draft stays approvable and you are not asked.
 - **Experiment:** tell the assistant that something you saved has changed, and it can only ask. `work` and
   `drafts` show what you had saved, what would replace it and what you had told it. Until you run
-  `leanagent desk answer NUMBER yes` (or `no`), drafts that depend on the answer can't be approved. This
+  `leanagent desk answer NUMBER yes` (or `no`), approving a draft that depends on the answer shows you the
+  question first. You can still approve it as it is, with the code it prints. This
   relies on the assistant trying to replace your entry. If it only mentions the change in its reply or in a
   loose note, nothing is asked and the old draft can still be approved.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant

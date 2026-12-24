@@ -3,7 +3,7 @@ import io
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from leanagent import AnswerFirst, Refused
+from leanagent import Refused, ReviewFirst
 from leanagent.__main__ import main
 
 from .scripted import Scripted
@@ -36,10 +36,10 @@ class Questions(DeskCase):
                 return stop.code, out.getvalue()
         return 0, out.getvalue()
 
-    def test_neither_quote_goes_out_until_the_owner_answers(self):
+    def test_approving_either_quote_shows_the_question_first(self):
         new = self.correct()
         for number in (self.old, new):
-            with self.assertRaises(AnswerFirst):
+            with self.assertRaises(ReviewFirst):
                 self.desk.approve(number)
         [(q, told)] = self.desk.questions()
         self.assertEqual(told, TOLD)
@@ -47,6 +47,23 @@ class Questions(DeskCase):
         self.desk.approve(new)
         with self.assertRaises(Refused):
             self.desk.approve(self.old)
+
+    def test_a_draft_can_go_out_with_the_question_still_open(self):
+        new = self.correct()
+        with self.assertRaises(ReviewFirst) as first:
+            self.desk.approve(new)
+        self.assertEqual(self.desk.approve(new, first.exception.code).read_text(), "Freight: $500")
+        self.assertEqual(len(self.desk.questions()), 1)
+        with self.assertRaises(ReviewFirst):        # the code was for the other draft
+            self.desk.approve(self.old, first.exception.code)
+
+    def test_a_new_question_makes_a_new_code(self):
+        self.correct()
+        with self.assertRaises(ReviewFirst) as first:
+            self.desk.approve(self.old)
+        self.correct("Freight to Denver is $6 a unit.")
+        with self.assertRaises(ReviewFirst):
+            self.desk.approve(self.old, first.exception.code)
 
     def test_no_puts_everything_back(self):
         new = self.correct(told="Dana guesses freight will be $5 some day. Quote Acme.")
