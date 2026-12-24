@@ -32,6 +32,7 @@ class Rehearsal(TestCase):
         finally:
             board.stop(linger=0)
             seat.join()
+            server.shutdown()          # or its thread spins on the closed socket and slows every later test
             server.server_close()
             board.log.close()
             run.desk.close()
