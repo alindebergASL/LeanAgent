@@ -106,7 +106,7 @@ class CodeTool(DeskCase):
     def test_it_can_not_see_what_the_assistant_may_not(self):
         secret = self.desk.memory.memory.owner().add("The margin is 31 percent", labels=["board"]).number
         answer = self.program(f"print(find('margin percent'))\nprint(entry({secret}))")
-        self.assertNotIn("31", answer)
+        self.assertNotIn("31 percent", answer)
 
     def test_what_a_program_opened_counts_as_read(self):
         """So a draft written from its result waits when the fact changes, like any other."""

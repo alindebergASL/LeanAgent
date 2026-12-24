@@ -245,7 +245,7 @@ class Loop(DeskCase):
         outcome = self.desk.work("Write.", Scripted([workshop], [workshop, ("draft", {"text": " "})], "Done."))
         self.assertEqual(outcome.unsaved, (" ",))
 
-    def test_the_owners_fact_stands_and_the_refused_change_is_printed(self):
+    def test_the_owners_fact_stands_and_the_change_is_asked_about(self):
         four = self.desk.memory.memory.owner().add("Freight is 4").number
         [quote] = self.desk.work("Quote.", Scripted(
             [("open", {"number": four})], [("draft", {"text": "Quote at 4", "uses": [four]})], "Done.")).drafts
@@ -255,7 +255,11 @@ class Loop(DeskCase):
         with patch("sys.argv", ["leanagent", str(self.desk.folder), "work", "Correct.", "--model", "any:any"]), \
                 patch("leanagent.__main__.choose", return_value=model), redirect_stdout(out):
             main()
-        self.assertIn(f"managed to:\n| Freight is 5\n| Taking back #{four}\n", out.getvalue())
+        self.assertIn(f"managed to:\n| Taking back #{four}\n", out.getvalue())
+        self.assertIn("did this change?\nYou had saved:\n| Freight is 4\nIt would now say:\n| Freight is 5\n",
+                      out.getvalue())
+        [(question, _)] = self.desk.questions()
+        self.desk.answer(question.number, False)
         self.assertEqual(self.desk.approve(quote).read_text(), "Quote at 4")
 
     def test_a_job_stopped_inside_a_reply_leaves_nothing_of_it(self):

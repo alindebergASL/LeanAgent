@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 
 from .code import Code
 from .files import GONE, MARK as FILE, PART
-from .desk import Desk, Refused, ReviewFirst, still_said
+from .desk import Desk, Refused, ReviewFirst, figures, still_said
 from .memories import MEMORIES
 from .models import choose
 
@@ -52,6 +52,10 @@ def _parser():
     sub.add_argument("number", type=int)
     sub.add_argument("--unchanged", metavar="CODE",
                      help="approve it as it is, after reading the changes that came with this code")
+    sub = commands.add_parser("answer", help="say whether one of your entries changed, as asked")
+    sub.add_argument("number", type=int)
+    sub.add_argument("answer", choices=("yes", "no"))
+    sub.add_argument("--text", help="with yes: your own wording, in place of the assistant's")
     return parser
 
 
@@ -70,6 +74,8 @@ def _head(number, look):
     gone_out = look.state.startswith("approved")
     alarm = (", but SOMETHING CHANGED" if gone_out else ", but CHECK IT FIRST") if look.unlisted else ""
     head = [f"#{number}", look.state + alarm]
+    if look.asked:
+        head.append(f"DEPENDS ON YOUR ANSWER to {', '.join(f'question #{q.number}' for q in look.asked)}")
     if look.labels:
         head.append(f"LIMITED TO {', '.join(look.labels)}")
     if look.rests_on:
@@ -146,6 +152,24 @@ def _together(changes):
     return [c for group in first.values() for c in group]
 
 
+def asking(questions, desk="DESK"):
+    """The open questions, with what the owner needs to see that the assistant took them right."""
+    parts, desk = [], shlex.quote(str(desk))
+    for q, told in questions:
+        lines = [f"QUESTION #{q.number}: did this change?", "You had saved:"]
+        for was in q.was:
+            lines += _barred(was.text)
+        lines += ["It would now say:", *_barred(q.text),
+                  *(["Because you told the assistant:", *_barred(told)] if told else
+                    ["You did not say this. The assistant concluded it in a check of the meeting."])]
+        if strange := figures(q.text) - figures(told).union(*(figures(w.text) for w in q.was)):
+            lines.append(f"CHECK: you did not write {', '.join(sorted(strange))}.")
+        lines += [f"It changed: leanagent {desk} answer {q.number} yes   (or: yes --text \"your own words\")",
+                  f"It did not: leanagent {desk} answer {q.number} no"]
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
+
+
 def listing(drafts):
     """What `drafts` prints: every draft with what it needs, then each change once."""
     drafts = list(drafts)
@@ -172,14 +196,17 @@ def listing(drafts):
     return "\n\n".join(parts)
 
 
-def review(first, desk="DESK"):
-    """What `approve` prints when it stops for a ReviewFirst."""
-    look, desk = first.look, shlex.quote(str(desk))
+def review(first, desk="DESK", questions=()):
+    """What `approve` prints when it stops for a ReviewFirst. `questions` are the desk's."""
+    look = first.look
+    asked = asking([q for q in questions if q[0] in look.asked], desk)
+    desk = shlex.quote(str(desk))
     return "\n".join([
         f"NOT APPROVED YET. Draft #{first.number} may be out of date.", *_still(look, look.unlisted), "",
-        "The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
+        *(["Whether it is right depends on this:", asked, ""] if asked else []),
+        *(["The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
         " draft's list of sources, so check whether the draft depends on it.",
-        *_changes(_together(_once(look.unlisted))), "",
+        *_changes(_together(_once(look.unlisted))), ""] if look.unlisted else []),
         "The whole draft:", *_barred(look.text), "",
         f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
         f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])
@@ -252,18 +279,27 @@ def _run(args):
             if done.unsaved:
                 print("\n".join(["NOT SAVED. The assistant tried these and never managed to:",
                                  *(bar for what in done.unsaved for bar in _barred(what))]))
+            if asked := asking(desk.questions(), args.desk):
+                print(f"\n{asked}")
             if done.ended != "done":
                 sys.exit(f"The job did not finish. It {_visible(done.ended)}."
                          f" See `resume` to go on with it.")
         case "drafts":
-            print(listing(desk.drafts()))
+            print("\n\n".join(filter(None, [asking(desk.questions(), args.desk), listing(desk.drafts())])))
         case "page":
             print(_visible(desk.memory.page(date.today().isoformat()) or "Nothing is on the page."))
+        case "answer":
+            if args.text is not None and args.answer == "no":
+                sys.exit("--text goes with yes.")
+            new = desk.answer(args.number, args.answer == "yes", args.text)
+            print(f"Saved as your entry #{new}." if new else "Nothing changed.")
+            held = [f"#{n}" for n, look in desk.drafts() if "on hold" in look.state]
+            print(f"To be done again: {', '.join(held) or 'nothing'}.")
         case "approve":
             try:
                 path = desk.approve(args.number, args.unchanged)
             except ReviewFirst as first:
-                print(review(first, args.desk))
+                print(review(first, args.desk, desk.questions()))
                 sys.exit(3)
             print(f"Approved: {path}. Nothing was sent.")
 

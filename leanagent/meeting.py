@@ -433,6 +433,10 @@ class Meeting:
                         + "; ".join(map(_item, left)))
         if done.unsaved:
             said.append("NOT SAVED. The assistant tried these and never managed to:\n" + _barred("\n".join(done.unsaved)))
+        if asked := [q for q in self.desk.memory.questions() if q.job == job["name"]]:
+            said.append("QUESTIONS, because only you can change what you saved. `drafts` shows how to answer:\n"
+                        + "\n".join(f"#{q.number}, would replace {', '.join(f'#{w.number}' for w in q.was)}:\n"
+                                    + _barred(q.text) for q in asked))
         agendas = self.desk.memory.marked(MARK + self.state["title"])
         new = [(n, self.desk.look(n)) for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]
         if new := [f"#{n} ({look.text.strip().split(chr(10))[0][:60]})" for n, look in new

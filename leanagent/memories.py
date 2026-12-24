@@ -29,6 +29,10 @@ A memory has:
                     or PermissionError if the draft should not be used, or if what stands for
                     anything it had read and did not list has changed since that Look. Nothing
                     in the memory changes until the block ends.
+  questions()       for the owner: the changes to the owner's own entries that the assistant asks
+                    them to confirm. Each has `number`, `text`, `was` (entries) and `job`.
+  answer(number, yes, text)
+                    for the owner: settle one. `text` is the owner's own wording, if any.
 """
 import copy
 import json
@@ -87,10 +91,11 @@ class Look:
     rests_on: tuple = ()   # the entries it was based on
     changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
+    asked: tuple = ()      # open questions whose answer decides whether it still stands
 
 
 def _shown(look):
-    return look.state, sorted(c.shown for c in look.unlisted)
+    return look.state, sorted(c.shown for c in look.unlisted), [q.number for q in look.asked]
 
 
 class AgentMemory:
@@ -105,7 +110,7 @@ class AgentMemory:
             self.memory.owner().allow(WHO)
 
     def session(self, job):
-        return _AgentMemorySession(self.memory, self.memory.session(WHO, job), self.items, job)
+        return _AgentMemorySession(self.memory, self.memory.session(WHO, job, asks=True), self.items, job)
 
     def items(self):
         """What belongs on the page. An entry with a limit never does: whatever is on the page is
@@ -121,6 +126,12 @@ class AgentMemory:
 
     def page(self, today):
         return page.render(self.items(), today)[0]
+
+    def questions(self):
+        return self.memory.owner().questions()
+
+    def answer(self, number, yes, text=None):
+        return self.memory.owner().answer(number, yes, text)
 
     def tell(self, text):
         return self.memory.owner().add(text).number
@@ -143,13 +154,18 @@ class AgentMemory:
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
                     tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
-                    tuple(self._change(*pair) for pair in pairs))
+                    tuple(self._change(*pair) for pair in pairs),
+                    tuple(owner.hinges_on(number)) if current else ())
 
     def _change(self, was, now, deeper=True):
         taken_back = now.state == "withdrawal"
         reason = now.text if taken_back and now.text != "No reason given." else ""
         return Change(was.text, self._standing(was if taken_back else now, deeper), reason, taken_back,
                       was.number, now.number)
+
+    def stands(self, number):
+        """The numbers of what stands where this entry was: itself, or what has taken its place."""
+        return [s.number for s in self._standing(self.memory.owner().open(number)[0], False)]
 
     def _standing(self, entry, deeper):
         """What stands where this entry was: the entry itself, whatever has taken its place, or
@@ -270,7 +286,7 @@ class _AgentMemorySession:
 
     def _took_in(self, tool, answer):
         told = {"open": r"\A#(\d+) · ", "read": r"^#(\d+) · ",
-                "add": r"\A(?:Saved|Already saved) as #(\d+)\."}.get(tool)
+                "add": r"\A(?:Saved|Already saved) as #(\d+)[.,]"}.get(tool)
         found = re.findall(told, answer.split("\n\nAround it:\n")[0], re.M) if told else ()
         self.read |= {int(n) for n in found}
         return [int(n) for n in found]
@@ -294,6 +310,9 @@ class _AgentMemorySession:
     def peek(self, number):
         # Through a session of its own, so that it counts as opened by this job but not as read by
         # the model: nobody knows what the program will print. Only a change that was read is known.
+        # Of a question the memory can't tell the two apart, so the model has to open that itself.
+        if number in [q.number for q in self.memory.owner().questions()]:
+            return f"Not done. #{number} waits for the owner's answer. Read it with open, not in a program."
         return agent_memory.run(self.memory.session(WHO, self.job), "open", {"number": number})
 
     def shown(self, numbers, answer, room):
@@ -453,6 +472,12 @@ class PlainLog:
 
     def shown(self, numbers, answer, room):
         return ""
+
+    def questions(self):
+        return []
+
+    def answer(self, number, yes, text=None):
+        raise LookupError("A plain log asks nothing.")
 
     def draft(self, text, replaces=None, uses=None):
         if not text.strip():

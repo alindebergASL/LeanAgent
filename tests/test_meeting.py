@@ -235,6 +235,14 @@ class Edits(MeetingCase):
         with self.assertRaises(Refused):
             self.desk.approve(self.meeting.number())
 
+    def test_an_edit_to_an_agenda_that_was_brought_up_to_date_leaves_it_standing(self):
+        self.first()
+        self.plan.write_text(PLAN.replace("by Mei", "by Dara"))
+        self.check(READ, agenda("- Slide: promised by Dara", "Dara"), "Done.")
+        self.edit("by Dara", "by Dara, says Mei")
+        self.meeting.fold()
+        self.assertEqual("current", self.desk.look(self.meeting.number()).state)
+
     def test_approving_takes_the_last_edit_with_it(self):
         self.first()
         old = self.meeting.number()

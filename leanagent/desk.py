@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from . import page
 from .files import WHO as FILES, Files, Folder
 from .loop import MARK, work
 from .meeting import Meeting
@@ -27,7 +28,7 @@ class ReviewFirst(Refused):
     def __init__(self, number, look, code):
         self.number, self.look, self.code = number, look, code
         super().__init__(f"Not approved yet. #{number} may be out of date: something the assistant had read"
-                         " has changed. Look at the change first.")
+                         " has changed or may have. Look at that first.")
 
 
 FIGURE = re.compile(r"\d+(?:[.,:/-]\d+)*")
@@ -239,10 +240,19 @@ class Desk:
             yield number, look
 
     def replace(self, number, text):
-        """Save the owner's version of a draft. It rests on what the draft rested on, no less."""
-        uses = [n for n in self.memory.look(number).rests_on if n not in self._drafts
-                and not self.memory.look(n).state.startswith("withdraw")]
-        new, answer = self.memory.session(self.new_name()).draft(MARK + text, number, uses)
+        """Save the owner's version of a draft. It rests on what the draft rested on, no less. If that
+        still stands, so does this: its writer had read what changed under it, and so it is listed
+        as it is now. If not, this waits for the same changes."""
+        session = self.memory.session(self.new_name())
+        with self.memory.memory.owner().reply():       # nothing can change between the look and the save
+            look = self.memory.look(number)
+            uses = [n for n in look.rests_on if n not in self._drafts
+                    and not self.memory.look(n).state.startswith("withdraw")]
+            if look.state == "current":
+                uses = [*dict.fromkeys(s for n in uses for s in self.memory.stands(n))]
+                for n in uses:
+                    session.run("open", {"number": n})
+            new, answer = session.draft(MARK + text, number, uses)
         if new is None:
             raise Refused(f"Your version was not saved. {answer}")
         self._drafts.add(new)
@@ -261,13 +271,38 @@ class Desk:
         return replace(look, text=text, unlisted=tuple(sorted(
             look.unlisted, key=lambda c: not still_said(text, c))))
 
+    def questions(self):
+        """The changes to your own entries that the assistant asks you to confirm, each with
+        what you had told it in that job, or "" if you had not: a check of the meeting begins by itself."""
+        return [(q, self._told(q.job)) for q in self.memory.questions()]
+
+    def _told(self, job):
+        try:
+            with open(self.folder / "jobs" / f"{job}.jsonl", encoding="utf-8") as f:
+                start = json.loads(f.readline())
+            return "" if "agenda" in [t["name"] for t in start["tools"]] else start["job"]
+        except (OSError, ValueError, KeyError):
+            return ""
+
+    def answer(self, number, yes, text=None):
+        """Settle a question. Yes makes the new words yours, or your own `text` instead."""
+        try:
+            # Your own words for something on the page stay on the page.
+            [asked] = [q.text for q in self.memory.questions() if q.number == number] or [""]
+            if text is not None and page.read(number, asked) and not page.read(number, text):
+                text = asked.split("\n")[0] + "\n" + text
+            return self.memory.answer(number, yes, text)
+        except (LookupError, PermissionError) as error:
+            raise Refused(str(error)) from error
+
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"
 
     def approve(self, number, reviewed=None):
         """Copy a draft into approved/, if everything it rests on still stands. If something
-        else its writer had read has changed, raises ReviewFirst and writes nothing, until it is
-        called with the code from that. A new change makes a new code.
+        else its writer had read has changed, or an open question decides whether it stands, raises
+        ReviewFirst and writes nothing, until it is called with the code from that. A new change or
+        question makes a new code.
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
@@ -281,7 +316,7 @@ class Desk:
         try:
             look = self.look(number)
             with self.memory.release(number, look) as text:
-                if look.unlisted and reviewed != (code := _code(number, look.unlisted)):
+                if (look.unlisted or look.asked) and reviewed != (code := _code(number, look)):
                     raise ReviewFirst(number, look, code)
                 if self.files and not self.files.unchanged():
                     raise PermissionError("One of your files changed just now. Look at the draft again.")
@@ -302,6 +337,7 @@ def _events(f):
     return [json.loads(line) for line in whole.splitlines()], len(whole)
 
 
-def _code(number, changes):
-    """Short, the same every time, and different for any other draft or set of changes."""
-    return hashlib.sha256(repr((number, sorted(c.shown for c in changes))).encode()).hexdigest()[:6]
+def _code(number, look):
+    """Short, the same every time, and different for any other draft, set of changes or questions."""
+    seen = number, sorted(c.shown for c in look.unlisted), sorted(q.number for q in look.asked)
+    return hashlib.sha256(repr(seen).encode()).hexdigest()[:6]
