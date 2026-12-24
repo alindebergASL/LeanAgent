@@ -294,7 +294,7 @@ class Checked(Plain):
 
     def approve(self, name):
         try:
-            self.files.send(name)
+            self.files.send(name, (self.files.desk / "letters" / name).read_text())
             return "goes out"
         except Stopped as error:
             return f"stopped: {error}"

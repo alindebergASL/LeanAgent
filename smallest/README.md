@@ -239,13 +239,13 @@ be written twice. It is safe, but it costs tokens. That is probably why 4 of the
 
 ## Plain files with one check at approval (built after the four weeks, 24 December 2026)
 
-`smallest/checked.py` on top of `smallest/plain.py`: 130 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
+`smallest/checked.py` on top of `smallest/plain.py`: 132 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
 same four file tools. **One rule: no letter goes out while there is a file that the assistant hasn't read as it now is.** The assistant lists nothing and
 links nothing, so there is nothing for it to forget. What a change means for a letter is its own decision.
 
 - It counts its own notes and the agenda too, so a correction the owner makes there stops letters as well. It doesn't count the letters.
 - What a job read counts once the job is finished. If it breaks off, nothing goes out until another one is.
-- `send(name, look=...)` lets the assistant read the news first when the owner says yes. If it leaves the letter alone, that yes is enough and the letter goes out.
+- A yes counts only for the exact text the owner read, `send(name, text)`. `look=...` lets the assistant read the news first when the owner says yes. If it leaves the letter alone, that yes is enough and the letter goes out.
   If it changes the letter, the owner has to read it again.
 
 **The recorded Sonnet run, played again through the check**, with every recorded call of plain Claude and no new model run. The files came out the same after all 12 jobs:
@@ -269,8 +269,36 @@ So it would have stopped all 5 letters that went out wrong, and 2 of the 7 right
 - **It stops everything for any change**, also one that has nothing to do with the letter. With mail coming in all day that is most of the time, and each stop costs a job. `look` takes
   the extra step from the owner, but no real model has tried it.
 - An assistant that reads the news and leaves an old letter is not caught. The careless one shows it. Sonnet didn't do that in the four weeks.
-- Every new file has to be read whole. That is fine for ten files and has not been tried with hundreds.
+- Every new file has to be read whole. That is fine for ten files. See below for hundreds.
 - Checked only by its builder.
+
+### Many files and steady mail (`python -m smallest.many`, scripted, about two minutes)
+
+Each morning the assistant reads what is new and three letters wait. At a random time in the next nine hours the owner reads all three and says yes to them, one after the other. One mail in twenty
+makes one of the letters wrong. 200 days for each number. **Right letters that were held:**
+
+| Mails a day | Without the reread | With it, a job takes 1 minute | With it, a job takes 10 minutes |
+| --- | --- | --- | --- |
+| 1 | 323 of 596 (54%) | 0 of 596 | 0 of 596 |
+| 5 | 467 of 572 (82%) | 1 of 572 | 16 of 571 (3%) |
+| 20 | 477 of 498 (96%) | 9 of 498 (2%) | 60 of 496 (12%) |
+| 50 | 402 of 408 (99%) | 7 of 408 (2%) | 132 of 406 (33%) |
+| 100 | 290 of 290 (100%) | 26 of 290 (9%) | 222 of 286 (78%) |
+
+- **Without the reread the check can't be used with a mailbox.** With it, what is left is mail that arrives while the assistant is reading. Sonnet's jobs in the four weeks took 12 to 42 seconds, with about ten files.
+- The reread costs 0.6 to 1.2 more jobs a day at one minute a job. Plain Claude's jobs in the four weeks came to about 17,000 tokens each.
+- No wrong letter went out, but the script always sees what a mail means. Whether a real model does is not tested. It also always leaves a right letter alone; a model that touches it up makes the owner read it again.
+- The test showed a hole, now closed: the reread for the first letter could change the second, and the owner's yes to the second then sent words the owner had not read.
+
+| Files | First reading, characters | The list of files, in every job | The check itself |
+| --- | --- | --- | --- |
+| 10 | 14,550 | 459 | under 1 ms |
+| 100 | 145,590 | 4,599 | 3 ms |
+| 300 | 436,990 | 13,799 | 8 ms |
+| 1,000 | 1,456,890 | 45,999 | 28 ms |
+
+With files of about 1,450 characters. **Nothing goes out until every old file was read once**, and 1,000 files are too many for one job, so it would have to take several. After that only new files need reading.
+The number of old files doesn't change what is held. There is no search: a fact in an old file is found only if the notes say where it is, or by reading the files again.
 
 ## The question it was meant to answer
 

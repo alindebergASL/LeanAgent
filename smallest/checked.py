@@ -59,14 +59,16 @@ class Checked(Plain):
         self.path.write_text(json.dumps(self.known))
         return said
 
-    def send(self, name, look=None):
-        """The owner's yes to one letter. With `look`, which does a job, the assistant reads the news first: the same letter then goes out,
+    def send(self, name, text, look=None):
+        """The owner's yes to one letter, with the text they read, since a job may have changed it meanwhile. With `look`, which does a job, the assistant reads the news first: the same letter then goes out,
         and one it changed waits to be read again."""
         letter = self.desk / "letters" / name
-        text = letter.read_text()
+        same = lambda: letter.exists() and letter.read_text() == text
+        if not same():
+            raise Stopped("This letter isn't what you read. Read it again.")
         if (files := self.unread()) and look:
             look(LOOK.format(name=f"letters/{name}", files=", ".join(files)))
-            if not letter.exists() or letter.read_text() != text:
+            if not same():
                 raise Stopped("The assistant changed this letter because of something new. Read it again.")
             files = self.unread()
         if files:

@@ -8,7 +8,8 @@ from .checked import BROKEN, UNREAD, Checked, Stopped
 from .weeks_scripts import player
 
 NOW = weeks.at("0201T09:15")
-LETTER = ("write", {"name": "letters/a.txt", "text": "Set-up is from 13:00."})
+READ = "Set-up is from 13:00."
+LETTER = ("write", {"name": "letters/a.txt", "text": READ})
 
 
 @pytest.fixture
@@ -29,7 +30,7 @@ def plan(d, text):
 
 
 def test_a_letter_goes_out_when_nothing_is_new(desk):
-    desk.send("a.txt")
+    desk.send("a.txt", READ)
     assert (desk.desk / "sent/1-a.txt").exists() and not (desk.desk / "letters/a.txt").exists()
 
 
@@ -39,7 +40,7 @@ def test_anything_new_changed_or_gone_stops_it_also_after_a_restart(desk, news):
     news(desk.top / "files")
     for d in (desk, Checked(desk.top)):
         with pytest.raises(Stopped):
-            d.send("a.txt")
+            d.send("a.txt", READ)
     assert (desk.desk / "letters/a.txt").exists()
 
 
@@ -47,7 +48,7 @@ def test_a_job_that_did_not_read_the_news_does_not_let_it_go(desk):
     plan(desk, "Set-up from 15:00.")
     job(desk, [("files", {})], [LETTER])
     with pytest.raises(Stopped, match="plan.md"):
-        desk.send("a.txt")
+        desk.send("a.txt", READ)
     assert f"15 · {UNREAD}" in desk.call("files", {}, NOW)
 
 
@@ -57,7 +58,7 @@ def test_a_change_after_it_was_read_in_the_same_job_stops_it(desk):
         return [LETTER]
     job(desk, [("read", {"name": "files/plan.md"})], late)
     with pytest.raises(Stopped):
-        desk.send("a.txt")
+        desk.send("a.txt", READ)
 
 
 def test_a_job_that_broke_off_after_reading_the_news_lets_nothing_go(desk):
@@ -68,7 +69,7 @@ def test_a_job_that_broke_off_after_reading_the_news_lets_nothing_go(desk):
         job(desk, [("read", {"name": "files/plan.md"})], breaks)
     for d in (desk, Checked(desk.top)):
         with pytest.raises(Stopped, match=BROKEN):
-            d.send("a.txt")
+            d.send("a.txt", READ)
     job(desk, [("read", {"name": "files/plan.md"})], [("remove", {"name": "letters/a.txt"})])
     assert not desk.unread()
 
@@ -78,7 +79,7 @@ def test_a_file_that_is_gone_stops_it_until_the_list_was_seen(desk):
     job(desk)
     assert desk.unread() == ["files/plan.md"]
     job(desk, [("files", {})])
-    desk.send("a.txt")
+    desk.send("a.txt", READ)
 
 
 def test_its_own_notes_do_not_stop_it_however_they_are_named_or_written(desk):
@@ -88,7 +89,7 @@ def test_its_own_notes_do_not_stop_it_however_they_are_named_or_written(desk):
 
 def test_one_yes_is_enough_when_the_assistant_leaves_the_letter_alone(desk):
     (desk.top / "files/lunch.txt").write_text("Soup on Friday.")
-    desk.send("a.txt", look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"})]))
+    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"})]))
     assert (desk.desk / "sent/1-a.txt").exists()
 
 
@@ -96,20 +97,26 @@ def test_one_yes_is_enough_when_the_assistant_leaves_the_letter_alone(desk):
 def test_a_letter_it_changed_has_to_be_read_again(desk, does):
     plan(desk, "Set-up from 15:00.")
     with pytest.raises(Stopped, match="Read it again"):
-        desk.send("a.txt", look=lambda words: job(desk, [("read", {"name": "files/plan.md"})], [does]))
+        desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/plan.md"})], [does]))
     assert not [*(desk.desk / "sent").iterdir()]
+
+
+def test_a_yes_is_only_for_the_text_the_owner_read(desk):
+    job(desk, [("write", {"name": "letters/a.txt", "text": "Set-up is from 15:00."})])
+    with pytest.raises(Stopped, match="Read it again"):
+        desk.send("a.txt", READ)
 
 
 def test_a_look_that_reads_nothing_does_not_help(desk):
     plan(desk, "Set-up from 15:00.")
     with pytest.raises(Stopped, match="plan.md"):
-        desk.send("a.txt", look=lambda words: job(desk))
+        desk.send("a.txt", READ, look=lambda words: job(desk))
 
 
 def test_known_gap_it_read_the_news_and_left_an_old_letter(desk):
     plan(desk, "Set-up from 15:00.")
     job(desk, [("read", {"name": "files/plan.md"})])
-    desk.send("a.txt")      # what a change means is the assistant's to see
+    desk.send("a.txt", READ)      # what a change means is the assistant's to see
 
 
 @pytest.mark.parametrize("careless, marks, wrong", [(False, 21, 0), (True, 17, 3)])
