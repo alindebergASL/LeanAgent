@@ -272,11 +272,12 @@ class Plain:
         return self.files.work(job, model, now, RULES + PAGES.replace('"agenda" and "owed"', "agenda.md and owed.md"))
 
     def drafts(self):
-        return [(p.name, "current", p.read_text()) for p in sorted((self.files.desk / "letters").rglob("*")) if p.is_file()]
+        folder = self.files.desk / "letters"
+        return [(p.relative_to(folder).as_posix(), "current", p.read_text()) for p in sorted(folder.rglob("*")) if p.is_file()]
 
     def approve(self, name):
         n = len([*(self.files.desk / "sent").iterdir()])
-        (self.files.desk / "letters" / name).rename(self.files.desk / "sent" / f"{n + 1}-{name}")
+        (self.files.desk / "letters" / name).rename(self.files.desk / "sent" / f"{n + 1}-{name.replace('/', '-')}")
         return "goes out"
 
     def view(self, today):

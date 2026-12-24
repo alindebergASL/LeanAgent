@@ -158,7 +158,7 @@ def play(folder, model=None, short=False, out=print):
         with clock.on(now.date()):
             said = desk.check(model or scripted, now)
         if model:
-            model.close()
+            getattr(model, "close", lambda: None)()
         for turn in (scripted.requests[-1][2] if not model and scripted.requests else ()):
             if isinstance(turn, list) and "NOTHING WAS SAVED" in str(turn):
                 raise RuntimeError(f"{when}: {turn}")

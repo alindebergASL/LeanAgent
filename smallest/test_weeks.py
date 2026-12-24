@@ -61,6 +61,14 @@ def test_plain_claude_stays_in_its_own_folder(tmp_path):
                                                            "letters/a.txt · Monday 01 February, 09:15")
 
 
+@pytest.mark.parametrize("version", ["plain", "checked"])
+def test_a_letter_in_a_folder_goes_out_too(tmp_path, version):
+    v = weeks.Run(tmp_path, version).version
+    v.work("Write.", Scripted([("files", {}), *(("read", {"name": n}) for n in v.files.names())], [("write", {"name": "letters/corvane/yes.txt", "text": "Yes."})], "Done."),
+           weeks.at("0201T09:15"))
+    assert [v.approve(n) for n, *_ in v.drafts()] == ["goes out"] and (v.files.desk / "sent/1-corvane-yes.txt").read_text() == "Yes."
+
+
 def test_a_reader_is_not_told_which_is_which(tmp_path):
     for version in weeks.VERSIONS:
         weeks.Run(tmp_path, version).play(player(version, False), until=4, say=str)

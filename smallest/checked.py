@@ -114,4 +114,4 @@ class Checked(Plain):
             files = missing()
         if files:
             raise Stopped(f"The assistant hasn't looked at this as it is now: {', '.join(files)}")
-        letter.rename(self.desk / "sent" / f"{len([*(self.desk / 'sent').iterdir()]) + 1}-{name}")
+        letter.rename(self.desk / "sent" / f"{len([*(self.desk / 'sent').iterdir()]) + 1}-{name.replace('/', '-')}")
