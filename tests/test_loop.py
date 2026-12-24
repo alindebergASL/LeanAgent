@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 import agent_memory
 
-from leanagent import Desk, Refused, ReviewFirst
-from leanagent.__main__ import listing, main, review
+from leanagent import Desk, Refused
+from leanagent.__main__ import listing, main
 from leanagent.desk import Drafts
 from leanagent.loop import MARK
 from leanagent.memories import MEMORIES
@@ -228,6 +228,40 @@ class Loop(DeskCase):
                 self.assertEqual([n for n, _ in self.desk.drafts()], [quote])
             self.assertTrue(dict(self.desk.drafts())[quote].state.startswith("on hold"))
 
+    def test_the_owner_is_told_what_was_never_saved(self):
+        four, five, quote = self.quote_on_hold()
+        workshop, six = ("draft", {"text": "Workshop", "uses": []}), {"text": "Freight is 6"}
+        undone = [workshop, ("withdraw", {"number": five}), ("add", {**six, "replaces": [five]})]
+        outcome = self.desk.work("Correct.", Scripted(undone, "Done."))
+        self.assertEqual((outcome.ended, outcome.drafts), ("done", ()))
+        self.assertEqual(outcome.unsaved, ("Workshop", f"Taking back #{five}", "Freight is 6"))
+        # What it then does right, in the same words, is no longer missing. The rest still is.
+        outcome = self.desk.work("Correct.", Scripted(
+            undone, [workshop, ("add", {**six, "replaces": [five]})], [("open", {"number": 1})], "Done."))
+        self.assertEqual(outcome.unsaved, (f"Taking back #{five}",))
+        [record] = [f for f in sorted((self.desk.folder / "jobs").iterdir())[-1:]]
+        self.assertEqual(json.loads(record.read_text().splitlines()[-1])["unsaved"], [f"Taking back #{five}"])
+        # A draft that is saved already is not missing because a repeat of it was undone.
+        outcome = self.desk.work("Write.", Scripted([workshop], [workshop, ("draft", {"text": " "})], "Done."))
+        self.assertEqual(outcome.unsaved, (" ",))
+
+    def test_the_owners_fact_stands_and_the_change_is_asked_about(self):
+        four = self.desk.memory.memory.owner().add("Freight is 4").number
+        [quote] = self.desk.work("Quote.", Scripted(
+            [("open", {"number": four})], [("draft", {"text": "Quote at 4", "uses": [four]})], "Done.")).drafts
+        model = Scripted([("add", {"text": "Freight is 5", "replaces": [four]})],
+                         [("withdraw", {"number": four})], "Done.")
+        out = io.StringIO()
+        with patch("sys.argv", ["leanagent", str(self.desk.folder), "work", "Correct.", "--model", "any:any"]), \
+                patch("leanagent.__main__.choose", return_value=model), redirect_stdout(out):
+            main()
+        self.assertIn(f"managed to:\n| Taking back #{four}\n", out.getvalue())
+        self.assertIn("did this change?\nYou had saved:\n| Freight is 4\nIt would now say:\n| Freight is 5\n",
+                      out.getvalue())
+        [(question, _)] = self.desk.questions()
+        self.desk.answer(question.number, False)
+        self.assertEqual(self.desk.approve(quote).read_text(), "Quote at 4")
+
     def test_a_job_stopped_inside_a_reply_leaves_nothing_of_it(self):
         four, five, quote = self.quote_on_hold()
         run = agent_memory.Session.add
@@ -278,87 +312,53 @@ class Approval(DeskCase):
             *(step(four) for step in steps), "Done.")).drafts
         return drafts, four, owner.add("The freight fee is 5", replaces=[four]).number
 
-    def approved(self, number, reviewed=None):
+    def approved(self, number):
         try:
-            return bool(self.desk.approve(number, reviewed))
+            return bool(self.desk.approve(number))
         except Refused:
             return False
-
-    def stopped(self, number, reviewed=None):
-        """The ReviewFirst that approving this draft runs into. It has to leave no file."""
-        with self.assertRaises(ReviewFirst) as caught:
-            self.desk.approve(number, reviewed)
-        self.assertEqual(list((self.desk.folder / "approved").glob(f"{number}*")), [])
-        return caught.exception
 
     def words(self, changes):
         return [(c.was, *c.now) for c in changes]
 
-    def test_a_list_keeps_an_unrelated_draft_off_hold_and_the_owner_is_asked_first(self):
-        (quote, note), four, five = self.quote_and_note(
+    def test_only_a_draft_that_lists_the_changed_fact_waits(self):
+        (quote, note, forgot), *_ = self.quote_and_note(
             lambda four: [("open", {"number": four})],
             lambda four: [("draft", {"text": "Freight at 4", "uses": [four]}),
-                          ("draft", {"text": "Pallets leave dock 2 Tuesday", "uses": []})])
-        looks, change = dict(self.desk.drafts()), [("The freight fee is 4", "The freight fee is 5")]
-        self.assertEqual((self.words(looks[quote].changed), looks[note].changed), (change, ()))
-        self.assertEqual((looks[note].state, self.words(looks[note].unlisted)), ("current", change))
+                          ("draft", {"text": "Pallets leave dock 2 Tuesday", "uses": []}),
+                          ("draft", {"text": "Pay 4 for freight", "uses": []})])
+        looks = dict(self.desk.drafts())
+        self.assertEqual(self.words(looks[quote].changed), [("The freight fee is 4", "The freight fee is 5")])
+        self.assertEqual([looks[n].state for n in (note, forgot)], ["current"] * 2)
         shown = listing(self.desk.drafts())
-        self.assertIn(f"#{note} · current, but CHECK IT FIRST", shown)
-        self.assertEqual(shown.count("| The freight fee is 5"), 1)       # one change, shown once
-        self.assertIn(f"Change 1 · for #{quote}, #{note}\n", shown)
-        self.assertNotIsInstance(self.refused(quote), ReviewFirst)       # a held draft gets no code
-        first = self.stopped(note)
-        for words in ("NOT APPROVED YET", "| The freight fee is 4", "| The freight fee is 5",
-                      "| Pallets leave dock 2 Tuesday", f"approve {note} --unchanged {first.code}"):
-            self.assertIn(words, review(first))
-        self.assertTrue(self.approved(note, first.code))
-        self.assertEqual(dict(self.desk.drafts())[note].unlisted, ())    # not asked twice
-        self.desk.memory.memory.owner().add("The freight fee is 6", replaces=[five])
-        self.assertEqual(self.words(dict(self.desk.drafts())[note].unlisted),
-                         [("The freight fee is 4", "The freight fee is 6")])
+        self.assertIn(f"Change 1 · for #{quote}\n", shown)
+        self.assertIn("A figure from before the change is still in this draft:\n| Freight at 4\n", shown)
+        self.assertEqual(shown.count("A figure from before"), 1)
+        self.assertIn("on hold", self.refused(quote))
+        self.assertTrue(self.approved(note))
+        self.assertTrue(self.approved(forgot))      # the known gap: nothing stops a forgotten fact
 
-    def refused(self, number, reviewed=None):
+    def refused(self, number):
+        """What the owner is told on approving this draft. It has to leave no file."""
         with self.assertRaises(Refused) as caught:
-            self.desk.approve(number, reviewed)
-        return caught.exception
-
-    def two_drafts(self):
-        """Two drafts that leave out the fee they had read, which has since changed."""
-        return self.quote_and_note(
-            lambda four: [("open", {"number": four})],
-            lambda four: [("draft", {"text": text, "uses": []})
-                          for text in ("Freight: 4", "Pallets leave dock 2 Tuesday")])
-
-    def test_a_review_holds_for_one_draft_and_exactly_what_was_shown(self):
-        (quote, note), four, five = self.two_drafts()
-        code = self.stopped(note).code
-        for wrong in ("", "yes", code.upper() + "0", lambda *_: None):
-            self.assertEqual(self.stopped(note, wrong).code, code)
-        self.assertNotEqual(self.stopped(quote, code).code, code)        # not carried to another draft
-        owner = self.desk.memory.memory.owner()
-        six = owner.add("The freight fee is 6", replaces=[five]).number
-        later = self.stopped(note, code).code
-        self.assertNotEqual(later, code)
-        owner.withdraw(six, "typing error")
-        self.assertEqual(self.stopped(note, later).code, code)     # 5 stands again, as first shown
+            self.desk.approve(number)
+        self.assertEqual(list((self.desk.folder / "approved").glob(f"{number}*")), [])
+        return str(caught.exception)
 
     def test_a_change_in_the_middle_of_an_approval_stops_it(self):
-        (quote, note), four, five = self.two_drafts()
-        code, look = self.stopped(note).code, self.desk.look
+        fee = self.desk.memory.memory.owner().add("The freight fee is 4").number
+        [quote] = self.desk.work("Quote.", Scripted(
+            [("open", {"number": fee})], [("draft", {"text": "Freight: 4", "uses": [fee]})], "Done.")).drafts
+        look = self.desk.look
 
         def late(number):
             seen = look(number)
-            self.desk.memory.memory.owner().add("The freight fee is 6", replaces=[five])
+            self.desk.memory.memory.owner().add("The freight fee is 6", replaces=[fee])
             return seen
         with patch.object(self.desk, "look", late):
-            self.assertIn("changed just now", str(self.refused(note, code)))
-        self.stopped(note, code)
+            self.assertIn("changed just now", self.refused(quote))
+        self.assertIn("on hold", self.refused(quote))
 
-    def test_a_figure_the_change_did_away_with_is_pointed_out(self):
-        (quote, note), *_ = self.two_drafts()
-        shown = "A figure from before the change is still in this draft:\n| Freight: 4\n"
-        self.assertIn(shown, review(self.stopped(quote)))
-        self.assertNotIn("A figure from before", review(self.stopped(note)))
 
     def test_one_correction_of_two_facts_is_one_change(self):
         owner = self.desk.memory.memory.owner()
@@ -377,42 +377,68 @@ class Approval(DeskCase):
         four = owner.add("The freight fee is 4").number
         five = owner.add("The freight fee is 5", replaces=[four]).number
         [note] = self.desk.work("Write.", Scripted(
-            [("open", {"number": five})], [("draft", {"text": "Dock 2", "uses": []})], "Done.")).drafts
+            [("open", {"number": five})], [("draft", {"text": "Freight: 5", "uses": [five]})], "Done.")).drafts
         owner.withdraw(five)
-        [change] = self.stopped(note).look.unlisted
+        [change] = self.desk.look(note).changed
         self.assertEqual((change.now, change.reason), (("The freight fee is 4",), ""))
         self.assertEqual([*change], ["The freight fee is 5", "The freight fee is 4"])
-        self.assertIn("Taken back, so this stands again:\n| The freight fee is 4", review(self.stopped(note)))
+        self.assertIn("Taken back, so this stands now:\n| The freight fee is 4", listing(self.desk.drafts()))
         owner.add("The freight fee is 6", replaces=[four])
-        self.assertEqual(self.stopped(note).look.unlisted[0].now, ("The freight fee is 6",))
+        self.assertEqual(self.desk.look(note).changed[0].now, ("The freight fee is 6",))
+
+    def invoice_after_a_correction_was_taken_back(self):
+        """An invoice at 6, after the 6 was taken back: 5 stands again, which rests on 50 miles."""
+        owner = self.desk.memory.memory.owner()
+        miles = owner.add("Distance is 50 miles").number
+        self.desk.work("Work out the fee.", five := Scripted(
+            [("open", {"number": miles})], [("add", {"text": "Freight is 5", "uses": [miles]})], "Done."))
+        five = int(re.search(r"#(\d+)", five.results[0])[1])
+        six = owner.add("Freight is 6", replaces=[five]).number
+        [invoice] = self.desk.work("Invoice.", Scripted(
+            [("open", {"number": six})], [("draft", {"text": "Freight is 6", "uses": [six]})], "Done.")).drafts
+        owner.withdraw(six)
+        return owner, invoice, miles, five
+
+    def test_what_stands_again_but_is_on_hold_is_not_shown_as_settled(self):
+        owner, invoice, miles, five = self.invoice_after_a_correction_was_taken_back()
+        self.assertIn("so this stands now:\n| Freight is 5", listing(self.desk.drafts()))
+        miles = owner.add("Distance is 90 miles", replaces=[miles]).number
+        shown = listing(self.desk.drafts())
+        self.assertNotIn("this stands now", shown)
+        self.assertIn("is itself on hold, so this is not settled:\n| Freight is 5\n"
+                      "It is on hold because this changed. Before:\n| Distance is 50 miles\n"
+                      "Now:\n| Distance is 90 miles", shown)
+        owner.add("Distance is 95 miles", replaces=[miles])
+        self.assertIn("| Distance is 95 miles", listing(self.desk.drafts()))
+
+    def test_nothing_changes_between_the_last_look_and_the_file(self):
+        fee = self.desk.memory.memory.owner().add("Freight is 6").number
+        [invoice] = self.desk.work("Invoice.", Scripted(
+            [("open", {"number": fee})], [("draft", {"text": "Freight is 6", "uses": [fee]})], "Done.")).drafts
+        other = Desk(self.desk.folder)
+        self.addCleanup(other.close)
+        other.memory.memory.db.execute("pragma busy_timeout = 1")
+        # From the last check on nobody else can save anything.
+        with self.desk.memory.release(invoice), self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+            other.memory.memory.owner().add("Freight is 7", replaces=[fee])
+        look = self.desk.look
+
+        def just_after(number):
+            seen = look(number)
+            other.memory.memory.owner().add("Freight is 7", replaces=[fee])
+            return seen
+        with patch.object(self.desk, "look", just_after):
+            self.assertIn("changed just now", self.refused(invoice))
 
     def test_nothing_stands_when_a_first_entry_is_taken_back(self):
         owner = self.desk.memory.memory.owner()
         fee = owner.add("The freight fee is 4").number
-        [note] = self.desk.work("Write.", Scripted(
-            [("open", {"number": fee})], [("draft", {"text": "Dock 2", "uses": []})], "Done.")).drafts
+        self.desk.work("Write.", Scripted(
+            [("open", {"number": fee})], [("draft", {"text": "Freight: 4", "uses": [fee]})], "Done."))
         owner.withdraw(fee, "wrong customer\nNow:\n5")
-        shown = review(self.stopped(note))
+        shown = listing(self.desk.drafts())
         self.assertIn("nothing stands in its place", shown)
-        self.assertIn("| wrong customer\n| Now:\n| 5\n", shown)
-
-    def test_the_command_stops_at_a_warned_draft_until_it_is_given_the_code(self):
-        (quote, note), *_ = self.two_drafts()
-
-        def run(*args):
-            out = io.StringIO()
-            with patch("sys.argv", ["leanagent", str(self.desk.folder), *map(str, args)]), redirect_stdout(out):
-                try:
-                    main()
-                except SystemExit as stop:
-                    return stop.code, out.getvalue()
-            return 0, out.getvalue()
-        code, shown = run("approve", note)
-        path = self.desk.folder / "approved" / f"{note}.txt"
-        self.assertEqual((code, path.exists()), (3, False))
-        given = re.search(r"--unchanged (\w+)$", shown.strip())[1]
-        self.assertEqual(run("approve", note, "--unchanged", given)[0], 0)
-        self.assertEqual(path.read_text(), "Pallets leave dock 2 Tuesday")
+        self.assertIn("| wrong customer\n| Now:\n| 5", shown)
 
     def test_a_note_can_list_what_it_is_based_on(self):
         made = []       # the numbers of the fee, the cost and the dock plan
@@ -428,8 +454,8 @@ class Approval(DeskCase):
             then(("add", "The Tuesday load uses dock 2", [])),
             then(("draft", "Offer: 104", [1]), ("draft", "Pallets leave dock 2", [2])), "Done.")).drafts
         self.desk.memory.memory.owner().add("The freight fee is 5", replaces=[made[0]])
-        self.assertNotIsInstance(self.refused(quote), ReviewFirst)
-        self.assertTrue(self.approved(note, self.stopped(note).code))
+        self.assertIn("on hold", self.refused(quote))
+        self.assertTrue(self.approved(note))
 
     def test_without_a_list_everything_read_counts(self):
         (quote, note), *_ = self.quote_and_note(
@@ -460,7 +486,7 @@ class Approval(DeskCase):
                     fee = int(re.match(r"Saved as #(\d+)", saved)[1])
                     self.desk.memory.memory.owner().add(f"Fee is 5 {first} {uses}", replaces=[fee])
                     if uses:
-                        self.assertEqual(len(self.stopped(quote).look.unlisted), 1)
+                        self.assertTrue(self.approved(quote))
                     else:
                         with self.assertRaises(Refused):
                             self.desk.approve(quote)
@@ -547,6 +573,79 @@ class PlainLog(DeskCase):
         found = self.desk.memory.run("find", {"words": "what is the plan for the dock"})
         self.assertRegex(found, r"(?s)^#\d+ · line 2 · 20\d\d-\d\d-\d\d · from owner\n\| Plan: 3 .*"
                                 r"line 1 · .*Plan: 2 shipments$")
+
+
+class SeenBeforeWriting(DeskCase):
+    """A change made before a draft was written is shown to its writer, since nobody else checks it."""
+
+    def setUp(self):
+        super().setUp()
+        self.price, self.van = (self.desk.memory.tell(t) for t in ("Tiles cost $12.", "The van is booked for Monday."))
+
+    def correct(self, old, text):
+        return self.desk.memory.memory.owner().add(text, [old]).number
+
+    def number(self, answer):
+        return int(re.search(r"#(\d+)", answer)[1])
+
+    def note(self):
+        """A note of an earlier job, whose writer had also read the price."""
+        self.desk.work("x", Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
+                                     [("add", {"text": "Ask Ann to load the van.", "uses": [self.van]})], "Done."))
+        [found] = [c.number for c in self.desk.memory.memory.owner().find("load the van") if c.author == "leanagent"]
+        return found
+
+    def test_a_change_under_a_note_is_cleared_by_opening_it_and_drafting_again(self):
+        note = self.note()
+        new = self.correct(self.price, "Tiles cost $14.")
+        draft = {"text": "Ann, please load the van.", "uses": [note]}
+        first, second = self.desk.work("x", Scripted(
+            [("open", {"number": note})], [("draft", draft)],
+            lambda a: (self.assertIn(f"had read: #{new}. Open that", a[0]), [("open", {"number": new})])[1],
+            lambda a: [("draft", {**draft, "replaces": self.first()})], "Done.")).drafts
+        self.assertEqual(self.desk.memory.session("x").missed(second), "")
+        self.desk.approve(second)
+
+    def first(self):
+        return list(self.desk._drafts)[-1]
+
+    def test_without_opening_it_the_writer_is_told_again_and_nothing_stops_the_draft(self):
+        note = self.note()
+        self.correct(self.price, "Tiles cost $14.")
+        draft = {"text": "Ann, please load the van.", "uses": [note]}
+        first, second = self.desk.work("x", Scripted(
+            [("open", {"number": note})], [("draft", draft)],
+            lambda a: [("draft", {**draft, "replaces": self.first()})],
+            lambda a: (self.assertIn("But before", a[0]), "Done.")[1])).drafts
+        self.desk.approve(second)
+
+    def test_a_change_by_a_later_call_of_the_same_reply_is_shown_too(self):
+        plan = []
+        def together(a):
+            plan.append(self.number(a[0]))
+            return [("draft", {"text": "Ann, please load the van.", "uses": [self.van]}),
+                    ("add", {"text": "Bo brings the ramp.", "replaces": plan, "uses": []})]
+        first, second = self.desk.work("x", Scripted(
+            [("open", {"number": self.van}), ("add", {"text": "Bo owes the ramp.", "uses": []})][::-1], together,
+            lambda a: (self.assertIn("draft it again in a later reply", a[0]), [
+                ("draft", {"text": "Ann, please load the van.", "uses": [self.van], "replaces": self.first()})])[1],
+            "Done.")).drafts
+        self.assertEqual(self.desk.memory.session("x").missed(second), "")
+
+    def test_a_change_after_the_draft_is_not_told_and_stops_nothing(self):
+        model = Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
+                         [("draft", {"text": "Ann, please load the van.", "uses": [self.van]})],
+                         lambda a: (self.assertNotIn("But before", a[0]), "Done.")[1])
+        [draft] = self.desk.work("x", model).drafts
+        self.correct(self.price, "Tiles cost $14.")
+        self.desk.approve(draft)
+
+    def test_a_change_the_assistant_may_not_open_is_not_told_to_it(self):
+        note = self.note()
+        self.desk.memory.memory.owner().add("Tiles cost $14, a secret.", [self.price], labels=["prices"])
+        self.desk.work("x", Scripted(
+            [("open", {"number": note})], [("draft", {"text": "Ann, please load the van.", "uses": [note]})],
+            lambda a: (self.assertNotIn("But before", a[0]), "Done.")[1]))
 
 
 if __name__ == "__main__":

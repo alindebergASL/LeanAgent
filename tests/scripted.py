@@ -22,6 +22,13 @@ class Scripted:
         self.results = [text for _, text in results]
         return self._next(results)
 
+    def recall(self, new, raw):
+        """Put back one exchange, as when a job goes on after it stopped."""
+        self.history += [new, raw]
+        calls = () if isinstance(raw, str) else tuple(
+            Call(f"call-{len(self.history) // 2}-{i}", *c) for i, c in enumerate(raw))
+        return Reply(raw if isinstance(raw, str) else "", calls, "", 10, raw)
+
     def _next(self, new):
         self.history.append(new)
         self.requests.append((self.system, self.tools, list(self.history)))
@@ -31,7 +38,7 @@ class Scripted:
         if isinstance(step, str):
             step = Reply(step, (), "", 10, step)
         if isinstance(step, list):
-            calls = tuple(Call(f"call-{len(self.requests)}-{i}", *c) for i, c in enumerate(step))
+            calls = tuple(Call(f"call-{len(self.history) // 2 + 1}-{i}", *c) for i, c in enumerate(step))
             step = Reply("", calls, "", 10, [list(c) for c in step])
         self.history.append(step.raw)
         return step

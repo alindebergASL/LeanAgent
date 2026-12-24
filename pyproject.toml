@@ -9,12 +9,13 @@ description = "A small assistant with a memory, which writes drafts and cannot s
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "agent-memory @ git+https://github.com/alindebergASL/Agentmemory@fad246f65407f7245ad87499b3b046a83fc3aac5",
+    "agent-memory @ git+https://github.com/alindebergASL/Agentmemory@f61f936f267701629e937d7f4b185c30a6db35f3",
 ]
 
 [project.optional-dependencies]
 claude = ["anthropic>=2.24,<3"]
 openai = ["openai>=3.74,<4"]
+code = ["pydantic-monty>=1.7,<2"]
 
 [project.scripts]
 leanagent = "leanagent.__main__:main"
