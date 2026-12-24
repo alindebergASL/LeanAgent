@@ -47,7 +47,7 @@ mark{background:var(--lookbg);color:var(--look);border-radius:3px;box-shadow:0 0
 .fact button{flex:none;padding-inline:12px}
 .fact small,.dim{color:var(--dim);font-size:14px}
 .fact small{display:block}
-details{margin-top:12px}summary{min-height:44px;display:flex;align-items:center;color:var(--dim);cursor:pointer}
+.none{margin-top:12px}details{margin-top:12px}summary{min-height:44px;display:flex;align-items:center;color:var(--dim);cursor:pointer}
 summary::before{content:"›";margin-right:8px;font-size:20px}details[open]>summary::before{transform:rotate(90deg)}
 .change{margin:12px 0;padding:12px 14px;border-radius:12px;background:var(--soft)}
 .change b{display:block;font-size:14px;color:var(--dim)}

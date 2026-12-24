@@ -25,9 +25,11 @@ makes a copy of the demo that needs no server: the page runs the same Python in 
 - **A phone adds its own mistake: the second tap.** When an approved draft moved away, the next draft's Approve
   button could slide under the same finger. The list now stays in place, and the button that approves a
   warned draft wakes up after a second. The command line has neither problem.
-- **Each message is a job of its own.** The assistant knows an earlier message only through the memory, so "make it
-  shorter" means nothing to it. Handing it the chat is not a safe shortcut: a price repeated from the chat
-  isn't an entry, so a correction would not put the draft on hold.
+- **Follow-ups need the chat, and the chat is not a source.** Each message is a job of its own. The last ten
+  messages go along with it, with the numbers of the drafts they saved, and the model decides what "make it
+  shorter" means. The program matches no words. It asks the model to take facts from memory, not from the
+  chat. A model that copies a price from the chat and lists no fact gets no hold and no warning, so the page
+  says when a draft lists none. There is a test that shows this gap.
 - **The memory can't list what it knows**, only search. The Facts page starts from the facts the drafts use.
 - **A page the assistant can rewrite must not hold the key.** Whatever runs in the page can press Approve. So
   approvals and corrections have to stay on a page of our own, at a different web address from any space the
@@ -37,7 +39,8 @@ makes a copy of the demo that needs no server: the page runs the same Python in 
 
 1. Hosting and sign-in. The key in the link is enough on one computer and not on the internet.
 2. A run with a real model: jobs take minutes, and long or odd answers have not been seen on this page.
-3. A follow-up to a message, done so that what is repeated from the chat still counts as a source.
+3. That same run should show whether a model picks the draft that is meant, and opens facts again instead of
+   copying them from the chat. The scripted stand-in looks for a few words, so it proves neither.
 4. `Desk` methods for correcting, searching and listing facts. The screen reaches past `Desk` for these today.
 5. A message when a draft is ready. Now you have to look.
 6. A real iPhone. It was checked at phone size in Chromium only.

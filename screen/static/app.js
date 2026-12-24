@@ -97,6 +97,13 @@
     c.now.length ? c.now.map(n => h('p', {}, n)) : h('p', {}, 'Nothing stands in its place.'),
     c.reason && [h('b', {}, 'Reason'), h('p', {}, c.reason)]));
 
+  // Which draft is meant goes in the message, and the rest is for the owner to type.
+  const change = d => button('Ask for a change', () => {
+    open('chat');
+    $('message').value = `Draft #${d.number}: `;
+    $('message').focus();
+  });
+
   const redo = d => button('Have it done again', async () => {
     const sent = await act('say', {text: `Redo draft #${d.number}. Something it may rest on has changed.`});
     if (sent) { $('sheet').close(); open('chat'); }
@@ -112,10 +119,12 @@
         !past && h('div', {className: 'row'},
           d.kind === 'hold' || d.approved && d.kind === 'check' ? redo(d) : null,
           waiting && d.kind === 'ready' && button('Approve', () => approve(d), 'main'),
+          waiting && d.kind === 'ready' && change(d),
           waiting && d.kind === 'check' && button('Decide', () => approve(d), 'main'),
           d.approved && d.kind === 'ready' && button('Copy the text', () => navigator.clipboard.writeText(d.text)
             .then(() => toast('Copied.'), () => toast('This browser did not allow the copy.')))),
-        !past && d.rests_on.length ? h('details', {}, h('summary', {}, 'Facts it uses'), d.rests_on.map(fact)) : null));
+        !past && d.rests_on.length ? h('details', {}, h('summary', {}, 'Facts it uses'), d.rests_on.map(fact))
+          : !past && h('p', {className: 'dim none'}, 'The assistant listed no facts for this draft, so check its figures yourself.')));
   }
 
   function drawDrafts() {

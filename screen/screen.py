@@ -16,6 +16,8 @@ from leanagent.desk import still_said
 from leanagent.loop import MARK
 from leanagent.memories import AgentMemory
 
+LATELY = 10     # messages of the chat that go along with a new one
+
 ACTIONS = ("state", "say", "approve", "correct", "search")
 
 
@@ -42,8 +44,8 @@ class Screen:
                     "facts": self._facts(desk, drafts)}
 
     def say(self, text):
-        """Each message is a job of its own. What the assistant knows of earlier ones is what is
-        in the memory, because a fact repeated from the chat would not put a draft on hold."""
+        """Each message is a job of its own, and the last few messages go along with it, so that
+        the model can work out what "make it shorter" is about. No word is matched here."""
         if not text.strip():
             raise Refused("There is nothing to send.")
         with self._lock:
@@ -64,7 +66,7 @@ class Screen:
     def _work(self, text):
         try:
             with self._desk() as desk:
-                done = desk.work(text, self.model())
+                done = desk.work(_job(text, self._said()[:-1][-LATELY:]), self.model())
             self._note(who="assistant", text=done.text, drafts=done.drafts,
                        ended="" if done.ended == "done" else done.ended)
         except Exception as error:      # nobody else would ever see it
@@ -145,6 +147,23 @@ class Screen:
             return []
         lines = self._chat.read_text(encoding="utf-8").splitlines()
         return [{**said, "text": _visible(said["text"])} for said in map(json.loads, lines)]
+
+
+def _job(text, earlier):
+    """The message, after what was said before it. A bar before every line of that, so that
+    nothing in it can pass for the new message."""
+    if not earlier:
+        return text
+    lines = []
+    for said in earlier:
+        drafts = ", ".join(f"#{n}" for n in said.get("drafts", ()))
+        note = (f"\n(saved draft {drafts})" if drafts else "") + (
+            "\n(this job did not finish)" if said.get("ended") else "")
+        lines += f"{'Owner' if said['who'] == 'owner' else 'You'}: {said['text']}{note}".split("\n")
+    return "\n".join([
+        "Earlier in this chat, oldest first. Use it to see what the owner means. Facts in it may have"
+        " changed since, so take them from memory.", *("| " + line for line in lines),
+        "", "The owner now says:", text])
 
 
 def _is_fact(entry):
