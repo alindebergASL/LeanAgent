@@ -4,15 +4,16 @@ A small assistant that does a job for you, remembers what it learns, and writes 
 cannot send anything. When a fact changes, the drafts that rest on it can't be approved until
 they are redone.
 
-**This branch is an experiment:** the assistant can also [keep the agenda of a meeting](#keep-a-meetings-agenda-experiment),
+**Parts of this are experiments:** the assistant can also [keep the agenda of a meeting](#keep-a-meetings-agenda-experiment),
 [read one folder](#read-a-folder-experiment) and [go on with a job that stopped](#go-on-with-a-job-that-stopped-experiment).
 
 It is one [loop](leanagent/loop.py), five tools and [a few lines of instructions](leanagent/instructions.txt).
 Four tools belong to the memory (`find`, `open`, `add`, `withdraw`) and the fifth is `draft`.
 
-**This is a first version. No real model has used it yet.** Everything here has been checked
-with a scripted stand-in. Use made-up data only: this repository is public, and a job sends what
-the assistant reads to the model's provider.
+**This is an experiment. Use made-up data only.** A real model has run earlier versions of its parts
+on short made-up jobs. None has run this version as a whole, and nobody outside the project has reviewed
+it; that review comes before any real data. Its own tests use a scripted stand-in. This repository is
+public, and a job sends what the assistant reads to the model's provider.
 
 ## See it work, free
 
@@ -167,7 +168,7 @@ model has run with that change yet, nor with programs or overviews together with
 
 ## Experiment: a page of open items
 
-Only on this branch. An `add` can put an entry on a page that every later job starts with: what is
+An `add` can put an entry on a page that every later job starts with: what is
 owed, by whom and by when, decisions still to be made, and the owner's preferences. The page is worked out
 from the memory each time ([page.py](leanagent/page.py)), and `leanagent desk page` prints it. An item leaves
 when it is replaced or withdrawn. Entries with a label are never on it. What it does and does
