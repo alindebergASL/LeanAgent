@@ -477,6 +477,36 @@ class TheBridge(Folder):
         self.assertEqual((reply.text, reply.calls), ("Hello.", ()))
 
 
+class TheServer(Folder):
+    def test_closing_the_server_ends_the_thread_that_serves_it(self):
+        before = set(threading.enumerate())
+        server = Switchboard(self.folder, minutes=5).serve()
+        serving = set(threading.enumerate()) - before
+        self.assertEqual(len(serving), 1)
+        server.server_close()
+        for thread in serving:
+            thread.join(10)
+        self.assertFalse(any(thread.is_alive() for thread in serving))
+        server.server_close()       # a second close has nothing to wait for
+
+    def test_a_board_that_cannot_listen_says_so_and_does_not_hang(self):
+        deep = self.folder / ("x" * 120)        # a socket path longer than the system allows
+        deep.mkdir()
+        board, seen = Switchboard(deep, minutes=5), []
+
+        def serve():
+            try:
+                board.serve()
+            except OSError as error:
+                seen.append(error)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        thread.join(10)
+        self.assertFalse(thread.is_alive(), "serve() neither returned nor raised")
+        self.assertEqual(len(seen), 1)
+
+
 class TheCommand(Folder):
     def test_desks_played_at_once_share_one_board(self):
         from concurrent.futures import ThreadPoolExecutor

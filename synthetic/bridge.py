@@ -224,11 +224,15 @@ class Switchboard:
 
         class Server(socketserver.ThreadingUnixStreamServer):
             daemon_threads = True
+            serving = False     # whether a thread serves it, or is about to
 
             def server_close(self):
                 # Stop serving first. A closed socket that is still being served never blocks again,
                 # so its thread would spin until the program ends and slow everything after it.
-                self.shutdown()
+                # Only a server that serves, though: socketserver also closes one that could not
+                # bind, and to wait for that one to stop would hang where its error belongs.
+                if self.serving:
+                    self.shutdown()
                 super().server_close()
 
         try:
@@ -236,6 +240,7 @@ class Switchboard:
         except FileNotFoundError:
             pass
         server = Server(self.path, Handler)
+        server.serving = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
         return server
 
