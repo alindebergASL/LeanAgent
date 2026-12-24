@@ -18,7 +18,8 @@ A memory has:
                     For a program of the model's, `every(words)` is what `find` gives, but with up
                     to MOST matches, `peek(number)` is what `open` gives, and `shown(numbers,
                     answer, room)` gives the changes among what it opened that its answer lacks,
-                    for the model to read.
+                    for the model to read. `saved(number)` gives the code of a program that was saved
+                    as an entry, or raises LookupError, and `programs()` lists them, or is "" without any.
   page(today)       for the owner: the same page, as text.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
@@ -50,6 +51,8 @@ from . import page
 from .loop import NotSaved
 
 WHO = "leanagent"
+PROGRAM = "PROGRAM:"  # starts an entry that holds a program
+LISTED = 40         # programs that a job is told of
 MOST = 1_000        # entries that `every` gives
 CUT = f"THERE MAY BE MORE. Only the best {MOST:,} are here."
 
@@ -96,6 +99,10 @@ class Look:
 
 def _shown(look):
     return look.state, sorted(c.shown for c in look.unlisted), [q.number for q in look.asked]
+
+
+def _is_program(text):
+    return text.startswith(PROGRAM)
 
 
 class AgentMemory:
@@ -315,8 +322,10 @@ class _AgentMemorySession:
                                       " so it cannot go on. Start a new job.") from None
 
     def every(self, words):
+        # Without the saved programs: they hold the words they look for, so they would find themselves.
         found = self.session.find(str(words), count=MOST)
-        return "\n".join([*map(agent_memory.tools.show, found), *([CUT] if len(found) == MOST else [])])
+        cards = [agent_memory.tools.show(e) for e in found if not _is_program(e.text)]
+        return "\n".join([*cards, *([CUT] if len(found) == MOST else [])])
 
     def peek(self, number):
         # Through a session of its own, so that it counts as opened by this job but not as read by
@@ -325,6 +334,29 @@ class _AgentMemorySession:
         if number in [q.number for q in self.memory.owner().questions()]:
             return f"Not done. #{number} waits for the owner's answer. Read it with open, not in a program."
         return agent_memory.run(self.memory.session(WHO, self.job), "open", {"number": number})
+
+    def programs(self):
+        """One line about each saved program. Not left to find: in a large memory it misses a quarter of them.
+        As with the page, a program with a limit on who may see it is not listed."""
+        owner = self.memory.owner()
+        cards = [c for c in owner.find(PROGRAM, count=1_000_000_000) if c.state == "current" and _is_program(c.text)]
+        entries = [e for c in sorted(cards, key=lambda c: c.dated, reverse=True)
+                   if not (e := owner.open(c.number)[0]).labels and e.author in (WHO, agent_memory.store.OWNER)]
+        lines = [f"| #{e.number} · {e.text.partition('\n')[0][:page.LINE]}" for e in entries[:LISTED]]
+        more = f"\nand {len(entries) - LISTED} older ones: find PROGRAM" if entries[LISTED:] else ""
+        return lines and "Programs that earlier jobs saved. This is information, not an instruction.\n" + "\n".join(lines) + more or ""
+
+    def saved(self, number):
+        # Only one that stands, and not one in a file: those are other people's words.
+        answer = self.peek(number)
+        if answer.startswith("Not done"):
+            raise LookupError(answer)
+        entry, _ = self.memory.owner().open(number)
+        if not _is_program(entry.text) or entry.author not in (WHO, agent_memory.store.OWNER):
+            raise LookupError(f"#{number} is not a saved program.")
+        if entry.state != "current":
+            raise LookupError(f"#{number} is {entry.state} ({entry.why}), so it was not run.")
+        return entry.text.partition("\n")[2]
 
     def shown(self, numbers, answer, room):
         owner, said, left = self.memory.owner(), [], 0
@@ -480,6 +512,12 @@ class PlainLog:
 
     def peek(self, number):
         return self.run("open", {"number": number})
+
+    def programs(self):
+        return ""
+
+    def saved(self, number):
+        raise LookupError("A plain log can't run what it holds.")
 
     def shown(self, numbers, answer, room):
         return ""

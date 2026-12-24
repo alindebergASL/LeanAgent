@@ -1,0 +1,27 @@
+PROGRAM: what we owe Northfield, and how much of it is overdue.
+import re
+from datetime import datetime,date
+ids=[]
+for n in re.findall(r'#(\d+) ·',find('Northfield')):
+    if n not in ids: ids.append(n)
+inv={};paid={};other=[]
+for n in ids:
+    t=entry(int(n)).split('Around it:')[0].strip()
+    print(t.replace('\n',' '))
+    if 'replaced (by' in t: continue
+    m=re.search(r'Invoice (NF-\d+) from Northfield, dated (.*?): ([\d.,]+) euros, due (\d+ \w+ \d{4})',t)
+    p=re.search(r'Paid (NF-\d+)',t)
+    if m: inv.setdefault(m[1],[]).append((n,m[2],float(m[3].replace(',','')),datetime.strptime(m[4],'%d %B %Y').date()))
+    elif p: paid.setdefault(p[1],[]).append((n,t))
+    else: other.append(t)
+print('OTHER',other)
+print(len(inv),[k for k in inv if len(inv[k])>1],len(paid))
+tot=od=0
+for k in sorted(inv):
+    if k in paid: continue
+    n,d,a,due=inv[k][0]
+    if k=='NF-2208': a-=60
+    o=due<date(2026,12,24)
+    tot+=a; od+=a*o
+    print(k,n,d,'%.2f'%a,due,'OVERDUE' if o else '')
+print('%.2f %.2f'%(tot,od))

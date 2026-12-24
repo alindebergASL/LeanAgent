@@ -131,6 +131,22 @@ that the assistant read it. So the corrections it opened are shown to the assist
 and a draft goes on waiting for any that were not. A program reaches your files only as far as the assistant
 has read them into the memory. A job begun with `--code` also needs it to go on.
 
+### Keeping a program for later (experiment)
+
+The assistant can save a program it expects to need again. It is an ordinary entry that starts with `PROGRAM:`, so it is
+found, replaced, withdrawn, limited and put on hold like any other. A job with `--code` is told in one line each which programs
+there are, and a new program runs one with `exec(saved(NUMBER))`. It can do nothing that a new program can't.
+
+- Only a program that stands is run, and only one that the assistant or you saved. A file that contains one is not run by `saved`.
+- The assistant is shown the code of each saved program it ran, and what it printed has a bar before every line.
+- A draft that lists the program waits when the program is replaced or withdrawn. One that doesn't list it doesn't.
+- **What nothing catches:** a program that leaves something out and doesn't say so. `python -m experiments.saved_programs`
+  shows which changes in the facts make an old program wrong. The assistant is told to have a program print what it could not
+  read, which catches new wording, but not a supplier that bills under a new name.
+- **A program copied from planted text is as wrong as that text.** It can't reach more, but it can print a false total in every
+  later job, until somebody reads it. If the assistant lists the file the program came from, removing the text there puts it on hold.
+- No model has used this yet. `experiments/reuse_run.py` is a prepared comparison with writing a new program each time.
+
 ## Keeping the memory in order
 
 The assistant is told to save an overview when a subject is spread over several entries, listing the facts it

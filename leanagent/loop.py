@@ -68,7 +68,10 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     tools = [*memory.tools, DRAFT, *(files.TOOLS if files else []), *(keeper.tools if keeper else []),
              *([TOOL] if code else [])]
     # A job that goes on is sent the page it began with, since its past replies were about that.
-    page = memory.page(today) if past is None else memory.page_again(page)
+    if past is not None:
+        page = memory.page_again(page)
+    else:
+        page = "\n\n".join(filter(None, [memory.page(today), memory.programs() if code else ""]))
     record("start" if past is None else "resume", model=model.name, system=system, tools=tools, job=job,
            page=page)
     # With the job and not with the rules: a model wrote what is on it.
