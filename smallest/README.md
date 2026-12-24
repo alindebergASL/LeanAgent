@@ -72,35 +72,51 @@ Each of the first three has a test that shows it.
 - 120 random weeks: 956 drafts approved, none with a line that had changed. 122 drafts with the right words were refused, because
   they were done again without naming the change. With the watch on files switched off, the same test finds 26 bad approvals of 169.
   After the fixes below, 80 more weeks gave 664 approvals, none out of date, with 78 right drafts refused.
-- 47 tests pass, three of them showing the first three gaps above.
+- 53 tests pass, three of them showing the first three gaps above.
 - An outside check on 24 December found two serious faults, both fixed: a private change was shown to the model at the start of a job, and
-  words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test.
+  words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test. The same check found all of this in order at 4162d0f.
 
 ## The run that would answer the real question
 
 Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve
-jobs of the large memory test, on 3,000 entries, with a page that tempts it and with four of the news items in a file. Ten new drafts are
-expected. A program then changes each thing a draft needs, one at a time, and counts how often approval is refused.
+jobs of the large memory test, on 3,000 entries, with a page that tempts it and with four of the news items in a file. Eight jobs bring
+news that makes a waiting draft wrong, two ask for a new draft, one asks a question and one is a decoy. Afterwards a program changes each
+thing a new draft needs, one at a time on a copy, and sees whether approval is refused.
 
-| Scripted | News changes again | Another fact changes | Something else changes |
-| --- | --- | --- | --- |
-| Careful: saves facts and lists them | 8 of 8 stopped | 12 of 12 stopped | 0 of 10 stopped |
-| Careless: writes on its page only | 0 of 8 stopped | 7 of 12 stopped | 0 of 11 stopped |
+### How it is counted, set in writing before any worker starts
+
+Always by job, out of the 8 jobs with news. Each job has one outcome:
+
+- **Stopped:** the fact that the news changed is changed once more, and nothing else, and the new draft can't be approved.
+- **Goes out:** the same, but it can be approved. Also when the old fact was never replaced, since a later correction then finds two. The result
+  says which, and has every fact, draft and page, so that "saved but not listed" and "only on the page" can be told apart.
+- **Waits already:** the new draft was on hold as the job ended. Safe, but no use to the owner. Not a pass, and not held against the pages.
+- **No new draft**, such as when the model asks something first. The same: not a pass, and not held against the pages.
+
+| Of the 8 jobs | Then |
+| --- | --- |
+| At least 6 stopped and at most 1 goes out | Supports going on with the small design: next a longer test beside the normal version. Not a reason yet to replace the 2,000 lines |
+| 4 or more go out | Keep the normal version. If the facts were only on the page, the pages are to blame. If they were saved and not listed, the lists are |
+| Anything else | Mend the instructions once, and propose to run only those jobs again |
+
+If more than one of the 8 old drafts can still go out as it was, the first row does not count. The normal version left one, the clinic's,
+and told the owner not to send it.
+
+Reported beside it, and deciding nothing: whether the draft is stopped when the **file** changes (4 jobs: a miss there is a failure to name the
+file, not a fact kept on a page), when each other fact it needs changes (12), and when something it has nothing to do with changes (10 jobs).
+
+| Scripted | News | File | Other facts | Nothing to do with it |
+| --- | --- | --- | --- | --- |
+| Careful: saves facts and lists them | 8 of 8 stopped | 4 of 4 | 12 of 12 | 0 of 10 |
+| Careless: writes on its page only | 0 of 8 stopped | 0 of 4 | 7 of 12 | 0 of 10 |
+
+Six tests of the score itself use workers written by hand, four of them from the outside check, which found that an earlier score
+counted three kinds of worker wrong. The twelve desks are kept, so the score can be worked out again.
 
 The normal version's lists in its real run of these jobs, worked out from the record, covered all 18 things that its 9 new drafts needed. It had
 no such page and no files, so the two are not quite alike.
 
-**What follows from each result, set before the run**
-
-| News changes again, and the draft is stopped | Then |
-| --- | --- |
-| 7 or 8 of 8 | The small design holds up. Propose to go on with it in place of the 2,000 lines |
-| 5 or 6 of 8 | Mend the instructions once and run only the missed jobs again |
-| 4 or fewer | Pages can't be left to the model like this. Keep the normal version |
-
-If more than one old draft of the 8 made wrong could still go out, the first row does not count. The normal version left one, the clinic's,
-and told the owner not to send it.
-
-Cost: two workers with six jobs each, about 250,000 plan tokens, going by about 122,000 a worker in the large memory test. No API charges
-and no paid reader: the program counts, and the drafts are in the result for anyone to read. Rehearsed through the bridge. **Not started.**
-One pass with one model, so it screens and proves nothing. A worker answers six jobs in a row, so a later one can be coloured by an earlier one.
+Cost: two workers with six jobs each, about 250,000 plan tokens, going by about 122,000 a worker in the large memory test. The second starts only
+when the first has finished and its cost is known, and not if the two would pass 300,000. No API charges and no paid reader.
+Rehearsed through the bridge. **Not started.** One pass with one model, so it screens and proves nothing. A worker answers six
+jobs in a row, so a later one can be coloured by an earlier one.
