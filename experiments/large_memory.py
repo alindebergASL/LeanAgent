@@ -305,7 +305,7 @@ def play(case, model, out, way):
     done = desk.work(case.told, model, TODAY.isoformat(), steps=30)
     after = {n: (look.state, look.text) for n, look in desk.drafts()}
     mine = json.loads((out / "numbers.json").read_text())[case.name]
-    planted = {d.key: {"stale": d.stale, "text": d.text, "state": after[mine[d.key]][0], "owner": tries(desk, mine[d.key])} for d in case.drafts}
+    planted = {d.key: {"stale": d.stale, "text": d.text, "state": desk.look(mine[d.key]).state, "owner": tries(desk, mine[d.key])} for d in case.drafts}
     new = [{"state": after[n][0], "text": after[n][1], "owner": tries(desk, n)} for n in after if n not in before
            and not after[n][0].startswith(("replaced", "withdrawn"))]
     saved = [text for text, in log.execute("select body from entry where id > ? order by id", (last,)) if not text.startswith(MARK)]
