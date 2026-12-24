@@ -16,7 +16,11 @@ DRAFT = {
                          "description": "The number of the earlier draft this one replaces, if any."},
             "uses": {"type": "array", "items": {"type": "integer"},
                      "description": "The numbers of all entries this draft relies on, or [] for none. "
-                                    "Only these can put it on hold. Leave it out if you are not sure."}},
+                                    "Only these can put it on hold. Leave it out if you are not sure."},
+            "unrelated": {"type": "array", "items": {"type": "integer"},
+                          "description": "Of the entries you read but do not list in uses, those that could "
+                                         "change without making this draft wrong. If one you put in neither "
+                                         "list changes, the owner is asked to check the draft."}},
         "required": ["text"],
         "additionalProperties": False}}
 
@@ -57,23 +61,24 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     def call(name, arguments):
         if not isinstance(arguments, dict):
             return "Not done. The arguments were not a JSON object."
-        text, replaces, uses = map(arguments.get, ("text", "replaces", "uses"))
+        text, replaces, uses, unrelated = map(arguments.get, ("text", "replaces", "uses", "unrelated"))
         if name == "add" and (str(text).startswith(MARK) or _any_in(replaces, drafts)):
             return "Not done. That is a draft. Use draft to redo it, not add."
         if name != "draft":
             return memory.run(name, arguments)
-        if (arguments.keys() - {"text", "replaces", "uses"} or not isinstance(text, str)
-                or type(replaces) not in (int, type(None)) or type(uses) not in (list, type(None))
-                or any(type(n) is not int for n in uses or ())):
+        if (arguments.keys() - {"text", "replaces", "uses", "unrelated"} or not isinstance(text, str)
+                or type(replaces) not in (int, type(None))
+                or any(type(numbers) not in (list, type(None)) or any(type(n) is not int for n in numbers or ())
+                       for numbers in (uses, unrelated))):
             return ("Not done. A draft takes text, the number of the draft it replaces, if any,"
-                    " and a list of the numbers of the entries it uses.")
+                    " a list of the numbers of the entries it uses, and one of those that are unrelated.")
         if replaces is not None and replaces not in drafts:
             return f"Not done. #{replaces} is not a draft. Use add to replace a note."
         if not (text := text.removeprefix(MARK)).strip():
             return "Not done. There is no text to save."
         number, answer = memory.draft(MARK + text, replaces, uses)
         if number is not None:
-            fresh.append(number)
+            fresh.append((number, unrelated or ()))
         return answer
 
     ask, new = conversation.say, job
@@ -106,7 +111,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                         + (f"\nThis call: {answer}" if answer.startswith("Not done") else ""))
                        for id, answer in results]
         else:
-            for number in dict.fromkeys(fresh):     # only now is it certain that they were saved
+            for number, unrelated in fresh:     # only now is it certain that they were saved
+                drafts.unrelated.add(number, unrelated)
                 if number not in saved:
                     drafts.add(number)
                     saved.append(number)

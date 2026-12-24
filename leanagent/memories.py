@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 
 import agent_memory
 
-from .loop import NotSaved
+from .loop import MARK, NotSaved
 
 WHO = "leanagent"
 
@@ -49,13 +49,15 @@ class Standing:
 class Change(tuple):
     """One thing the writer had read, and what became of it. It is the pair of the old words and
     the new, and knows more: `stands` holds each entry that stands in its place, or none; `reason`
-    is the one given if it was taken back; `source` and `change` are the numbers of the two entries."""
+    is the one given if it was taken back; `source` and `change` are the numbers of the two entries;
+    `behind` is whether something under the draft had read it, not just the draft's writer."""
 
-    def __new__(cls, was, stands=(), reason="", taken_back=False, source=0, change=0):
+    def __new__(cls, was, stands=(), reason="", taken_back=False, source=0, change=0,
+                behind=False):
         now = tuple(s.text for s in stands)
         self = super().__new__(cls, (was, "\n".join(now) or "Taken back, and nothing stands in its place."))
         self.was, self.now, self.stands, self.reason, self.taken_back = was, now, stands, reason, taken_back
-        self.source, self.change = source, change
+        self.source, self.change, self.behind = source, change, behind
         return self
 
     @property
@@ -73,10 +75,11 @@ class Look:
     rests_on: tuple = ()   # the entries it was based on
     changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
+    unrelated: tuple = ()  # those of them that the writer had said do not matter to this draft
 
 
 def _shown(look):
-    return look.state, sorted(c.shown for c in look.unlisted)
+    return look.state, sorted(c.shown for c in (*look.unlisted, *look.unrelated))
 
 
 class AgentMemory:
@@ -111,16 +114,33 @@ class AgentMemory:
         entry, _ = owner.open(number)
         held, current = entry.state == "on hold", entry.state == "current"
         pairs = owner.unlisted_changes(number) if current else ()
+        behind = self._behind(entry) if pairs else set()
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
                     tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
-                    tuple(self._change(*pair) for pair in pairs))
+                    tuple(self._change(was, now, (was.number, now.number) in behind)
+                          for was, now in pairs))
 
-    def _change(self, was, now, deeper=True):
+    def _behind(self, entry):
+        """The changes that something under this draft had read and did not list. An earlier
+        version of the draft is not under it: this one was written afresh."""
+        owner, found, seen, todo = self.memory.owner(), set(), set(), [entry]
+        while todo:
+            entry = todo.pop()
+            for number in set(entry.rests_on) - seen:
+                seen.add(number)
+                source, _ = owner.open(number)
+                if number in entry.replaces and source.text.startswith(MARK):
+                    todo.append(source)
+                else:
+                    found |= {(was.number, now.number) for was, now in owner.unlisted_changes(number)}
+        return found
+
+    def _change(self, was, now, behind=False, deeper=True):
         taken_back = now.state == "withdrawal"
         reason = now.text if taken_back and now.text != "No reason given." else ""
         return Change(was.text, self._standing(was if taken_back else now, deeper), reason, taken_back,
-                      was.number, now.number)
+                      was.number, now.number, behind)
 
     def _standing(self, entry, deeper):
         """What stands where this entry was: the entry itself, whatever has taken its place, or

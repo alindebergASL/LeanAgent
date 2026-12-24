@@ -74,6 +74,10 @@ The assistant sees only memory entries that have no labels, until you allow more
 - If it had read something that has since changed and did not list it, `approve` shows you the old and new
   words and approves nothing. You can still approve the draft as it is, with the code it prints. The code
   is for that draft and those changes: if anything else changes, you are asked again.
+- The assistant can also say which entries it read are `unrelated` to a draft. When one of those changes you
+  are told, but approving stays one step, unless the draft has a figure in it that the change did away with
+  or something under the draft had read the entry too. The assistant can be wrong about this, and a total or
+  a choice can rest on a figure without repeating it. No real model has been tried on it yet.
 - The calls in one reply are saved together or not at all: if something was taken back and an add failed,
   none of them is saved. `work` lists what the assistant tried to save and never managed to. It goes by the
   words, so something that was then saved in other words is listed too.

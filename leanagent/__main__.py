@@ -102,7 +102,7 @@ def _together(changes):
 def listing(drafts):
     """What `drafts` prints: every draft with what it needs, then each change once."""
     drafts = list(drafts)
-    kinds = [(look, (look.changed, look.unlisted)) for _, look in drafts]
+    kinds = [(look, (look.changed, look.unlisted, look.unrelated)) for _, look in drafts]
     every = {(c.source, c.change): c for _, kind in kinds for changes in kind for c in changes}
     names, users, parts = {}, {}, []
     for c in _together(every.values()):
@@ -111,7 +111,8 @@ def listing(drafts):
         lines = [_head(number, look), *_barred(look.text)]
         for about, changes in (("Has to be done again, because of", look.changed),
                                ("Changed since it was approved:" if look.state.startswith("approved") else
-                                "Changed since, and not on its list of sources:", look.unlisted)):
+                                "Changed since, and not on its list of sources:", look.unlisted),
+                               ("Also changed, but the assistant said it does not matter here:", look.unrelated)):
             if changes:
                 lines += _still(look, changes)
                 lines.append(f"{about} "
@@ -136,6 +137,15 @@ def review(first, desk="DESK"):
         "The whole draft:", *_barred(look.text), "",
         f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
         f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])
+
+
+def approved(path, look):
+    """What `approve` prints when it is done."""
+    lines = [f"Approved: {path}. Nothing was sent."]
+    if look.unrelated:
+        lines += ["Also changed, but the assistant said it does not matter here:",
+                  *_changes(_together(look.unrelated))]
+    return "\n".join(lines)
 
 
 def _run(args):
@@ -167,7 +177,7 @@ def _run(args):
             except ReviewFirst as first:
                 print(review(first, args.desk))
                 sys.exit(3)
-            print(f"Approved: {path}. Nothing was sent.")
+            print(approved(path, desk.look(args.number)))
 
 
 def main():
