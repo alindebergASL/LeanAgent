@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from importlib.resources import files
 
+from .code import TOOL
+
 INSTRUCTIONS = files(__package__).joinpath("instructions.txt").read_text(encoding="utf-8").strip()
 
 DRAFT = {
@@ -38,19 +40,20 @@ class Outcome:
     unsaved: tuple = ()  # what it tried to save or take back, and never managed to
 
 
-def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000):
+def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000, code=None):
     """Do one job.
 
     `model` starts a conversation (see models.py), `memory` is one job's session (see
     memories.py), `drafts` is the owner's list of drafts, and `record` is called with everything
     that goes to or comes from the model.
+    `code` runs the programs it writes, if it may write any (see code.py).
     The rules reach the model from here, in every request. No tool can read or change them.
     """
     if steps < 1:
         raise ValueError("A job needs at least one step.")
     system = "\n\n".join([INSTRUCTIONS, "The owner's rules:\n" + (rules.strip() or "None yet."),
                           memory.instructions, f"Today is {today}."])
-    tools = [*memory.tools, DRAFT]
+    tools = [*memory.tools, DRAFT, *([TOOL] if code else [])]
     record("start", model=model.name, system=system, tools=tools, job=job)
     conversation, saved, used, tried = model.start(system, tools), [], 0, {}
 
@@ -60,6 +63,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         text, replaces, uses = map(arguments.get, ("text", "replaces", "uses"))
         if name == "add" and (str(text).startswith(MARK) or _any_in(replaces, drafts)):
             return "Not done. That is a draft. Use draft to redo it, not add."
+        if code and name == "code":
+            return code.run(arguments, memory)
         if name != "draft":
             return memory.run(name, arguments)
         if (arguments.keys() - {"text", "replaces", "uses"} or not isinstance(text, str)

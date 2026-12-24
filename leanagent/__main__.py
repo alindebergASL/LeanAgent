@@ -4,7 +4,9 @@ import shlex
 import sqlite3
 import sys
 import unicodedata
+from contextlib import nullcontext
 
+from .code import Code
 from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
 from .models import choose
@@ -23,6 +25,8 @@ def _parser():
     sub.add_argument("--steps", type=int, default=40, help="most requests to the model")
     sub.add_argument("--tokens", type=int, default=300_000,
                      help="ask the model nothing more once this many are used")
+    sub.add_argument("--code", action="store_true",
+                     help="let it write small programs that read memory (needs the extra 'code')")
     commands.add_parser("drafts", help="read every draft and see whether it still stands")
     sub = commands.add_parser("approve", help="approve one draft")
     sub.add_argument("number", type=int)
@@ -150,7 +154,8 @@ def _run(args):
                 model = choose(args.model, args.effort)
             except Exception as error:   # each provider raises its own kinds, such as no key
                 sys.exit(f"The model could not be used. {error}")
-            done = desk.work(args.job, model, steps=args.steps, tokens=args.tokens)
+            with Code() if args.code else nullcontext() as code:
+                done = desk.work(args.job, model, steps=args.steps, tokens=args.tokens, code=code)
             print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")

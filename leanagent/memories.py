@@ -8,7 +8,8 @@ A memory has:
                     did not say. The calls of one reply run in a `with reply():` block, since
                     the model wrote them all before it saw any of the answers. All of it is
                     saved when the block ends, or none of it if the block raises. It raises
-                    loop.NotSaved if it could not start.
+                    loop.NotSaved if it could not start. `every(words)` is what `find` gives, but
+                    with up to MOST matches, so that a program can count and add up.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
                     this mark, oldest first, but not what was since withdrawn.
@@ -34,6 +35,8 @@ import agent_memory
 from .loop import NotSaved
 
 WHO = "leanagent"
+MOST = 1_000        # entries that `every` gives
+CUT = f"THERE MAY BE MORE. Only the best {MOST:,} are here."
 
 
 @dataclass(frozen=True)
@@ -168,6 +171,10 @@ class _AgentMemorySession:
     def run(self, name, arguments):
         return agent_memory.run(self.session, name, arguments)
 
+    def every(self, words):
+        found = self.session.find(str(words), count=MOST)
+        return "\n".join([*map(agent_memory.tools.show, found), *([CUT] if len(found) == MOST else [])])
+
     @contextmanager
     def reply(self):
         try:
@@ -250,16 +257,20 @@ class PlainLog:
     def run(self, name, arguments):
         match name, arguments:
             case "find", {"words": str(words), **rest} if not rest:
-                wanted = _words(words) - COMMON or _words(words)
-                scored = [(len(wanted & _words(e["text"])), line, e)
-                          for line, e in enumerate(self._entries(), 1)]
-                best = sorted((s for s in scored if s[0]), reverse=True)[:10]   # then newest
-                return "\n".join(f"#{e['number']} · line {line} · {e['at'][:10]} · from {e['from']}\n"
-                                 + _barred(e["text"])
-                                 for _, line, e in best) or "Nothing found. Try other words."
+                return self.every(words, 10) or "Nothing found. Try other words."
             case "add", {"text": str(text), **rest} if text.strip() and not rest:
                 return f"Saved as #{self.save(text)}."
         return f"Not done. That is not how {name} is used."
+
+    def every(self, words, most=MOST):
+        wanted = _words(words) - COMMON or _words(words)
+        scored = [(len(wanted & _words(e["text"])), line, e)
+                  for line, e in enumerate(self._entries(), 1)]
+        best = sorted((s for s in scored if s[0]), reverse=True)[:most]   # then newest
+        found = "\n".join(f"#{e['number']} · line {line} · {e['at'][:10]} · from {e['from']}\n"
+                         + _barred(e["text"])
+                         for _, line, e in best)
+        return found + (f"\n{CUT}" if len(best) == MOST else "")
 
     def reply(self):
         return nullcontext()
