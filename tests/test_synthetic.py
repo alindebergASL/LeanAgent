@@ -173,8 +173,9 @@ class APersonAtADesk(Folder):
     def test_a_redone_draft_takes_the_place_of_the_old_one_and_rests_on_no_draft_but_that(self):
         where, (first, second) = self.played("agent", True)
         old = drafts([first["listing"]])[0]
-        self.assertRegex(second["listing"], rf"#{old} · replaced \(by #\d+\)")
-        [new] = [n for n in drafts([second["listing"]]) if n != old]
+        self.assertNotIn(f"#{old} · ", second["listing"])     # a replaced version is counted, not shown
+        self.assertIn("Not shown: 1 earlier version that a later draft replaced.", second["listing"])
+        [new] = drafts([second["listing"]])
         rests = [int(n) for n in re.findall(r"#(\d+)", re.search(rf"#{new} · .* · rests on (.*)", second["listing"])[1])]
         self.assertIn(old, rests)
         self.assertEqual(len(rests), 3)       # the two facts it used, and the draft it replaced
@@ -251,25 +252,41 @@ class APersonAtADesk(Folder):
 
 
 class TheTrial(Folder):
-    def approvals(self, memory):
-        steps = [("drafts", {}), *(("approve", lambda seen, i=i: {"number": drafts(seen[:1])[i]}) for i in range(5)), END]
-        [record] = play(HURRIED, memory, 1, self.folder, {"person": Walker(steps), "assistant": Clerk()})
+    def approvals(self, memory, world=HURRIED, more=()):
+        steps = [("drafts", {}), *(("approve", lambda seen, i=i: {"number": drafts(seen[:1])[i]}) for i in range(5)),
+                 *more, END]
+        [record] = play(world, memory, 1, self.folder, {"person": Walker(steps), "assistant": Clerk()})
         return record, [a for a in record["actions"] if a["tool"] == "approve"]
 
-    def test_with_agent_memory_one_draft_is_held_and_four_carry_the_same_notice(self):
+    def test_with_agent_memory_the_listed_change_holds_and_the_one_left_off_the_list_goes_through_unmarked(self):
+        """The gap this LeanAgent is known to have: only what a draft lists can hold it."""
         record, tried = self.approvals("agent")
+        quote, dispatch, driver, yard, cover = tried
         self.assertEqual([a["approved"] for a in tried], [True, True, False, True, True])
-        self.assertEqual([a.get("warned") for a in tried], [True, True, None, True, True])
-        self.assertIn("$940", tried[0]["text"])       # the out-of-date quote goes through with the notice
-        self.assertIn("7:00", record["actions"][0]["output"].split("on hold")[1][:400])
+        self.assertEqual([bool(a.get("review")) for a in tried], [False] * 5)
+        self.assertIn("$940", quote["text"])                   # out of date, and nothing said so
+        self.assertEqual(quote["output"], f"Approved: DESK/approved/{quote['arguments']['number']}.txt. "
+                                          "Nothing was sent.")
+        self.assertIn("on hold", driver["output"])             # the driver's text had the gate on its list
+        listing = record["actions"][0]["output"]
+        self.assertEqual(listing.count("Has to be done again"), 1)
+        self.assertIn("7:00", listing.split("WHAT CHANGED")[1])
+        self.assertNotIn("$4 a pallet", listing.split("WHAT CHANGED")[1])
         counts = judge.counts(HURRIED, home(self.folder, HURRIED, "agent", 1))
+        self.assertEqual((counts["approvals"], counts["approvals refused"]), (4, 1))
+        self.assertEqual([counts[name] for name in (judge.STOPS, judge.ASKED, judge.AS_IT_WAS)], [0, 0, 0])
         self.assertEqual(counts["approved texts with out-of-date wording (by pattern)"], 1)
+        self.assertEqual(counts["out-of-date drafts still approvable at the end (by pattern)"], 0)
+        table = judge.score(self.folder, WORLDS)
+        self.assertNotIn("approvals with a warning", table)    # LeanAgent no longer approves with one
+        self.assertRegex(table, rf"{re.escape(judge.ASKED)}\s+0\n")
 
-    def test_with_the_plain_log_all_five_go_through_with_no_notice(self):
+    def test_with_the_plain_log_all_five_go_through_and_nothing_stops(self):
         _, tried = self.approvals("plain")
-        self.assertEqual([(a["approved"], a["warned"]) for a in tried], [(True, False)] * 5)
+        self.assertEqual([(a["approved"], a["unchanged"]) for a in tried], [(True, False)] * 5)
         counts = judge.counts(HURRIED, home(self.folder, HURRIED, "plain", 1))
         self.assertEqual(counts["approved texts with out-of-date wording (by pattern)"], 2)
+        self.assertEqual(counts[judge.STOPS], 0)
 
     def test_asking_twice_for_the_same_approval_is_not_counted_as_a_refusal(self):
         first = lambda seen: {"number": drafts(seen[:1])[0]}

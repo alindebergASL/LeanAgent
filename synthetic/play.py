@@ -87,9 +87,10 @@ def _day(world, n, sitting, desk, keys, earlier, models):
                     done = desk.work(job, Scripted(*steps(keys, person.plain(desk))), today=then.isoformat())
                     if done.ended != "done":
                         raise Unfinished(f"The staged job {done.ended}.")
-    brief = (f"WHO YOU ARE\n{world.person}\n\nWHAT HAS HAPPENED SO FAR\n{diary(earlier)}\n\n"
-             f"TODAY\n{sitting.brief}\nYou have time for at most {sitting.asks} requests to the assistant"
-             " today.")
+    so_far = diary(earlier) or ("It is in today's notes." if sitting.before else "Nothing yet.")
+    brief = (f"WHO YOU ARE\n{world.person}\n\nWHAT HAS HAPPENED SO FAR\n{so_far}\n\n"
+             f"TODAY\n{sitting.brief}\nYou have time for at most {sitting.asks} "
+             f"request{'s' * (sitting.asks != 1)} to the assistant today.")
     side = person.Side(desk, models["assistant"], today, sitting.asks)
     with clock.on(sitting.day):
         ended, said = person.sit(models["person"], brief, side)
@@ -97,6 +98,7 @@ def _day(world, n, sitting, desk, keys, earlier, models):
     return {"world": world.name, "day": n, "date": today, "ended": ended, "said": said,
             "person": models["person"].name, "assistant": models["assistant"].name, "code": versions(),
             "end": side.ended, "actions": side.actions, "listing": person.listing(desk),
+            "asked": [q.number for q, _ in desk.questions()], "page": desk.memory.page(today),
             "open": [number for number in numbers if person.stands(desk, number)
                      and not (desk.folder / "approved" / f"{number}.txt").exists()]}
 
@@ -118,11 +120,17 @@ def diary(earlier):
                                  f"{_short(a['output'], 300)}")
                 case "save_fact":
                     lines.append(f"- You saved a fact yourself: {a['arguments'].get('text', '')}")
+                case "answer" if a.get("answered"):
+                    lines.append(f"- Asked whether an entry of yours had changed, you answered "
+                                 f"{a['arguments'].get('answer')}.")
+                case "done" if a.get("settled"):
+                    lines.append(f"- You took item #{a['arguments'].get('number')} off the page of open "
+                                 f"items: {a['arguments'].get('what', '')}")
                 case "drafts":
                     lines.append("- You looked at the drafts.")
         if record["end"]:
             lines.append(f"- You stopped for the day. Your note: {record['end']['notes']}")
-    return "\n".join(lines) or "Nothing yet."
+    return "\n".join(lines)
 
 
 def _short(text, most):

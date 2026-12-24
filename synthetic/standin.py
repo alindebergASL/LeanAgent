@@ -7,6 +7,11 @@ import re
 from leanagent.models import Call, Reply
 
 
+def _job(text):
+    """The job as the owner gave it. When there is a page of open items, LeanAgent sends that first."""
+    return text.rpartition("\n\nThe job:\n")[2].strip()
+
+
 def _reply(step, name):
     if isinstance(step, str):
         return Reply(step, (), "", 10, step)
@@ -63,12 +68,15 @@ class _ClerkJob:
         self.mark, self.links, self.count = mark, links, 0   # links: the memory has open and replaces
 
     def say(self, job):
-        self.work = self._work(job.strip())
-        return self._calls(next(self.work))
+        self.work = self._work(_job(job))
+        return self._step(lambda: next(self.work))
 
     def answer(self, results):
+        return self._step(lambda: self.work.send([text for _, text in results]))
+
+    def _step(self, move):
         try:
-            return self._calls(self.work.send([text for _, text in results]))
+            return self._calls(move())
         except StopIteration as done:
             return _reply(done.value, "")
 
@@ -147,7 +155,7 @@ class _Act:
         self.routine, self.count = routine, 0
 
     def say(self, job):
-        self.work = self.routine(job.strip())
+        self.work = self.routine(_job(job))
         return self._step(lambda: next(self.work))
 
     def answer(self, results):
@@ -291,7 +299,7 @@ class _Regular(_Walk):
         self.requests = requests
 
     def say(self, brief):
-        allowed = re.search(r"at most (\d+) requests", brief)
+        allowed = re.search(r"at most (\d+) requests?", brief)
         asks = self.requests if self.requests is not None else int(allowed[1]) if allowed else 1
         first = lambda seen: {"number": int((re.findall(r"^#(\d+) ·", seen[-1], re.M) or [0])[0])}
         self.steps = [*(("ask", {"text": f"keep: Note {n} of today."}) for n in range(1, asks)),
@@ -299,6 +307,11 @@ class _Regular(_Walk):
                       ("drafts", {}), ("approve", first),
                       ("end", {"got_what_i_needed": "yes", "notes": "A rehearsal."})]
         return self._next()
+
+    def answer(self, results):
+        if code := re.search(r"approve (\d+) --unchanged (\w+)\s*\Z", results[-1][1]):
+            self.steps.insert(0, ("approve", {"number": int(code[1]), "unchanged": code[2]}))   # as it is
+        return super().answer(results)
 
 
 class Nodder:

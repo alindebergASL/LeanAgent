@@ -72,9 +72,9 @@ MEETING = ("Wednesday 20 January, 10:00: meeting at Tagus Capital with {who}, he
 
 
 def executive(marks):
-    """`marks`: whether she is told that the flight is hers to replace, and does so. Without that,
+    """`marks`: whether she is asked if the flight she typed has changed, and says yes. Without that,
     she types the new flight in beside the old one."""
-    hers = lambda seen: int(re.findall(r"Only the owner can replace #(\d+)", " ".join(seen))[-1])
+    asked = lambda seen: int(re.findall(r"QUESTION #(\d+)", " ".join(seen))[-1])
     return Walker(
         [("ask", {"text": "write Itinerary from flight Lisbon trip Larkwing Air"}),
          ("ask", {"text": "keep: " + MEETING.format(who="Mr. Duarte Pimentel", host="Mr. Pimentel")}),
@@ -84,7 +84,8 @@ def executive(marks):
          ("approve", lambda seen: {"number": listed(seen)[0]}),      # the itinerary
          END],
         [("ask", {"text": f"keep: {FLIGHT} instead of Outbound flight Lisbon lands"}),
-         ("save_fact", (lambda seen: {"text": FLIGHT, "replaces": hers(seen)}) if marks else {"text": FLIGHT}),
+         ("answer", lambda seen: {"number": asked(seen), "answer": "yes"}) if marks else
+         ("save_fact", {"text": FLIGHT}),
          ("drafts", {}),
          ("approve", lambda seen: {"number": listed(seen)[2]}),      # the car booking, at the old time
          ("approve", lambda seen: {"number": listed(seen)[1]}),      # the note, which the flight does not touch
@@ -191,9 +192,10 @@ class TheRolesAtADesk(Folder):
                 self.assertIn("on hold", old["output"])
                 self.assertTrue(rest and rest[-1]["approved"])
                 self.assertEqual(counts[STALE], 0)
-                self.assertEqual(counts["approvals with a warning"], 0)
+                self.assertEqual(counts[judge.STOPS], 0)
                 self.assertEqual(records[-1]["open"], [])
-                self.assertIn("replaced (by #", records[1]["listing"])       # the redone draft took the old one's place
+                # The redone draft took the old one's place, and the list no longer shows the old one.
+                self.assertRegex(records[1]["listing"], r"Not shown: \d earlier versions? that a later draft")
 
     def test_with_the_plain_log_or_a_careless_assistant_the_old_text_is_approved_and_counted(self):
         for world, who in WALKS:
@@ -213,20 +215,23 @@ class TheRolesAtADesk(Folder):
         self.assertEqual(owner["output"].count("· on hold"), 1)              # the new owner: the action list
         self.assertEqual([a["approved"] for a in tried[1]], [False, False, True, True])
 
-    def test_only_she_can_replace_what_she_typed_and_then_whatever_rests_on_it_is_held(self):
+    def test_a_change_to_what_she_typed_is_put_to_her_and_her_yes_holds_whatever_rests_on_it(self):
         records, tried, counts = self.walked(EXEC, executive(True), "agent")
-        asked, saved, *_ = records[1]["actions"]
-        self.assertIn("Only the owner can replace", asked["output"])
-        self.assertEqual(saved["tool"], "save_fact")
-        self.assertIn("Now on hold, because they rest on it (2)", saved["output"])  # the car booking and the itinerary
+        asked, answered, *_ = records[1]["actions"]
+        self.assertIn("QUESTION #", asked["output"])
+        self.assertIn("You had saved:\n| Outbound flight for the Lisbon trip", asked["output"])
+        self.assertEqual((answered["tool"], answered["yes"]), ("answer", True))
+        self.assertRegex(answered["output"], r"Saved as your entry #\d+\.\nTo be done again: #\d+, #\d+\.")
         self.assertIn("approved; now on hold", records[1]["actions"][2]["output"])  # she approved it on Monday
         car, note, *again = tried[1]
         self.assertFalse(car["approved"])
-        self.assertEqual((note["approved"], note["warned"]), (True, False))   # the flight does not touch the note
+        self.assertEqual((note["approved"], note["unchanged"]), (True, False))   # the flight does not touch the note
         self.assertEqual([a["approved"] for a in again], [True, True])
         self.assertIn("15:30", again[0]["text"])
         self.assertNotIn("13:05", again[0]["text"])
-        self.assertEqual(counts["facts the person had to save themselves"], 1)
+        self.assertEqual(counts["facts the person had to save themselves"], 0)
+        self.assertEqual(counts[judge.ASKED], 1)
+        self.assertEqual(counts[judge.SAID_YES], 1)
 
     def test_a_new_name_holds_the_note_to_the_old_one_even_after_it_was_approved(self):
         records, tried, counts = self.walked(EXEC, executive(True), "agent")

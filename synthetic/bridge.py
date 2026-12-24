@@ -225,6 +225,12 @@ class Switchboard:
         class Server(socketserver.ThreadingUnixStreamServer):
             daemon_threads = True
 
+            def server_close(self):
+                # Stop serving first. A closed socket that is still being served never blocks again,
+                # so its thread would spin until the program ends and slow everything after it.
+                self.shutdown()
+                super().server_close()
+
         try:
             os.unlink(self.path)        # left by an earlier run
         except FileNotFoundError:

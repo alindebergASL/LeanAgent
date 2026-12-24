@@ -7,7 +7,6 @@ from pathlib import Path
 import agent_memory
 import leanagent
 
-
 def _git(folder, *command):
     try:
         done = subprocess.run(["git", "-C", str(folder), *command], capture_output=True, text=True, timeout=30)

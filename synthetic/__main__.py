@@ -12,10 +12,11 @@ from . import judge, shared
 from .bridge import BridgeModel, Switchboard
 from .play import Unfinished, home, play
 from .roles import ROLES
+from .shorts import SHORTS
 from .trial import TRIALS
 from .worlds import PEOPLE, ROSA
 
-WORLDS = {w.name: w for w in (*PEOPLE, *ROLES, *TRIALS)}
+WORLDS = {w.name: w for w in (*PEOPLE, *ROLES, *SHORTS, *TRIALS)}
 # What `play` plays unless it is told otherwise. Each role carries the habits of one of the other
 # three people, and every world costs about as much to play, so those three wait until they are named.
 LINEUP = (ROSA, *ROLES)
@@ -104,8 +105,12 @@ def _parser():
     models(sub)
     sub = commands.add_parser("read", help="have a model that played no part judge each day")
     sub.add_argument("folder", type=Path)
+    sub.add_argument("--one", action="store_true",
+                     help="one reader for all the desks, in one conversation; otherwise one for each desk")
     models(sub)
     commands.add_parser("score", help="count what went well").add_argument("folder", type=Path)
+    commands.add_parser("each", help="for each desk: the person's last word, the reader's answers, the counts"
+                        ).add_argument("folder", type=Path)
     return parser
 
 
@@ -147,9 +152,13 @@ def main():
             case "read":
                 source = Models(args.folder, args.minutes, args.effort)
                 homes = sorted(p for p in args.folder.iterdir() if (p / "days.jsonl").exists())
-                jobs = [lambda h=h, model=source.seat(args.model, "judge"):
-                        judge.read(model, WORLDS[h.name.rsplit("-", 2)[0]], h) or _unread(h)
-                        for h in homes if judge.unread(h)]
+                world = lambda h: WORLDS[h.name.rsplit("-", 2)[0]]
+                if args.one and any(map(judge.unread, homes)):
+                    jobs = [lambda model=source.seat(args.model, "judge"):
+                            judge.read_all(model, [(world(h), h) for h in homes]) or _unread(args.folder)]
+                else:
+                    jobs = [lambda h=h, model=source.seat(args.model, "judge"):
+                            judge.read(model, world(h), h) or _unread(h) for h in homes if judge.unread(h)]
                 failed = _together(jobs, args.together)
                 source.stop()
                 print(judge.score(args.folder, WORLDS))
@@ -157,6 +166,8 @@ def main():
                     sys.exit("Not judged. The same command asks again:\n" + "\n".join(failed))
             case "score":
                 print(judge.score(args.folder, WORLDS))
+            case "each":
+                print(judge.each(args.folder, WORLDS))
     except (ValueError, OSError, ImportError) as error:
         sys.exit(str(error))
 

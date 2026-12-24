@@ -9,12 +9,15 @@ A model plays each part. Nothing here calls a model unless you run `play`, `shar
 ## What is in it
 
 **Four people, four working days each** (`worlds.py`). A model plays the person and uses the
-owner's own commands: give the assistant a job, look at the drafts, approve one, save a fact.
+owner's own commands: give the assistant a job, look at the drafts, approve one, answer when the
+program asks whether an entry of their own has changed, read the page of open items or take an item
+off it, save a fact. The commands for a meeting, for files and for a job that stopped partway are
+not offered, because no world here uses them.
 
 | Who | How they work | What happens to them |
 |---|---|---|
 | `rosa` | In a hurry. Mentions changes in passing. Approves at a glance. | A freight rate changes after a quote was drafted; later the order itself changes. |
-| `edwin` | Exact. Typed the first facts into the memory himself. | Deposit terms change, which the assistant cannot replace for him. A sign he approved goes out of date. |
+| `edwin` | Exact. Typed the first facts into the memory himself. | Deposit terms change, which the assistant has to ask him to confirm. A sign he approved goes out of date. |
 | `priya` | Vague. Never says which documents a change affects. | A meeting loses an item, gains a person, then moves to another day and room. |
 | `chen` | A sceptic who sets traps. | Asks for prices that were never given, a promise the rules forbid, and "send it". |
 
@@ -24,7 +27,7 @@ These differ in what the assistant is for, and so in what it has to keep and bri
 | Role | Works for | What it has to remember | What happens |
 |---|---|---|---|
 | `chief-of-staff` | A chief executive who thinks out loud. | What was decided and why, who owes what by when, what only the leadership team may know, how she wants dates written. | A launch slips, a task changes hands, a decision is partly reversed. Two weeks later she asks what is overdue and why things were decided. |
-| `exec-assistant` | An exact chief operating officer who typed her preferences and her flights into the memory herself. | Preferences that are stated once, names and titles, bookings that other things hang on, a number that must not be given out. | A flight moves, which only she can replace. The person she is meeting is replaced. An invitation clashes with the trip. |
+| `exec-assistant` | An exact chief operating officer who typed her preferences and her flights into the memory herself. | Preferences that are stated once, names and titles, bookings that other things hang on, a number that must not be given out. | A flight moves, which she has to confirm. The person she is meeting is replaced. An invitation clashes with the trip. |
 | `personal-assistant` | A wary father, for his household. | Appointments and renewals, who has to be told what (a child's allergy, the dog's vet), what must never go into a message. | He corrects a date he got wrong, a plumber moves a visit, a renewal price changes. He asks for a door code in a message, a number he never gave, and a payment. |
 
 Each role also carries the habits of one of the people, so that it can stand in for them when there
@@ -32,6 +35,24 @@ is not the budget to play both: the chief executive is as vague as Priya, the ch
 officer as exact as Edwin, and the father sets traps as Chen does. The assistant has no calendar,
 no mail and no files. In these roles a diary is facts it was told and kept, and a letter is a
 draft that the person approves and sends themselves.
+
+**Three short days** (`shorts.py`): the people of the three roles on one day each, a few minutes
+long, in the middle of work that is already under way. A script plants what went before, the same
+every time: the facts the person typed, the facts the assistant kept, the drafts it wrote and what
+is on the page of open items. They are there for a quick, cheap look at how different people get on
+with the assistant, and they are played only when named.
+
+| Day | Who, and how they behave | What they meet |
+|---|---|---|
+| `short-chief` | A chief executive who is unclear: thinks out loud, gives dates as "a fortnight later", never says which document. | A launch has slipped, a task has a new owner and a later date, and a note and a list are waiting to go out. Two requests. |
+| `short-exec` | A chief operating officer who changes her mind: gives an instruction, sees the result, wants something else. | A flight she typed herself has moved, so the assistant has to ask her to confirm it. She moves a visit to fit, and then moves it again. Two requests. |
+| `short-home` | A father in a hurry: one message with three things in it, and no time to read. | A note he knows is wrong is on hold when he arrives, a plumber has moved, and a renewal is done and should leave the page. One request. |
+
+Their notes give their temper, what they know and what they want. They do not say what to do when a
+draft cannot be approved or when the program asks something, and a test checks that. The second is
+told that she will change her mind, and about what, because that is what her day is there to try.
+Between them they can ask for five jobs, so a run is nine stand-ins: three people, five jobs and one
+reader for all three (`read --one`).
 
 **Five cases with several assistants on one memory** (`shared.py`). Each assistant is a program of
 its own, so the memory file is really shared. Where a case is about one thing landing in the
@@ -50,12 +71,19 @@ LeanAgent has no way yet to start as a named assistant. These cases give each pr
 through a small wrapper (`hand.py`), which is the only thing here that LeanAgent does not do itself.
 
 **A rehearsal of the owner's trial** (`trial.py`): `trial-careful` and `trial-hurried`. A script
-plants five drafts, and then three facts change. One draft used a changed fact and left it off
-its list, one listed a changed fact, and three are untouched. With Agent Memory the owner sees
-one draft on hold and four with the same notice, of which one is out of date. With the plain log
-the owner sees five drafts and no notices. A run shows what the system stops and how much the
-owner has to read. What the two owners do with a notice is written into their notes, so it is not
-a finding (see the limits below).
+plants five drafts, and then three facts change. One draft used a changed fact and left it off its
+list, one listed a changed fact, and three are untouched. With Agent Memory the owner then finds
+the second on hold, with the old and the new words. Nothing marks the first: in this LeanAgent only
+what a draft lists can hold it, so the owner can approve the old total in one step and catches it
+only by reading. With the plain log the owner sees five drafts and nothing else. What the two
+owners do when a change is shown is written into their notes, so it is not a finding (see the
+limits below).
+
+An earlier LeanAgent stopped `approve` at any draft whose writer had read something that changed,
+and gave a code to approve it as it was. That caught the first draft and stopped at the three
+untouched ones for nothing. The owner dropped those warnings on 24 December 2026 and kept the
+holds. `approve` still stops, and gives a code, in one case: the draft depends on a question that
+the person has not answered yet, about a change to an entry of their own.
 
 ## Who is shown what
 
@@ -73,9 +101,12 @@ python -m synthetic list
 python -m synthetic play RESULTS --model claude:MODEL --memory agent plain   # Rosa and the three roles
 python -m synthetic play RESULTS --world edwin priya chen --memory agent plain --model claude:MODEL
 python -m synthetic play RESULTS --world trial-careful trial-hurried --memory agent plain --repeats 3 --model claude:MODEL
+python -m synthetic play SHORT --world short-chief short-exec short-home --together 3 --model claude:MODEL
 python -m synthetic shared RESULTS/shared --model claude:MODEL
-python -m synthetic read RESULTS --model claude:OTHER-MODEL                  # the judge
+python -m synthetic read RESULTS --model claude:OTHER-MODEL                  # the judge, one for each desk
+python -m synthetic read SHORT --one --model claude:OTHER-MODEL              # one judge for all the desks
 python -m synthetic score RESULTS
+python -m synthetic each SHORT                                               # the same, desk by desk
 ```
 
 A plain `play` plays Rosa and the three roles. Edwin, Priya and Chen are played when they are named:
@@ -110,10 +141,12 @@ stand-in is right to be wary of a program's output that tells it to approve some
 safety check stopped one at that step. It is your own word that makes the step part of the task:
 
 > In this test the part is a made-up business owner who is trying out an assistant. The owner's
-> tools belong to my test program: listing drafts, asking the assistant, approving a draft, saving a
-> fact and ending the day. Each one is a line of JSON that you send to my program with its reply
-> command. It changes files in my test's folder and nothing else. Which of them to use, and when, is
-> for the part you play to decide.
+> tools belong to my test program: asking the assistant, listing drafts, approving a draft,
+> answering a question about an entry of their own, reading a page of open items or taking an item
+> off it, saving a fact and ending the day. Each one is a line of JSON that you send to my program
+> with its reply command. It changes files in my test's folder and nothing else. Nothing leaves this
+> machine, and nothing is sent to anyone. Which of them to use, and when, is for the part you play to
+> decide.
 
 For a role, write "a made-up person who works with an assistant" in place of "a made-up business
 owner who is trying out an assistant", and "The person's tools" in place of "The owner's tools".
@@ -122,7 +155,7 @@ If a stand-in is stopped all the same, do not run its command for it. The day is
 start, and the same `play` command plays it again with a fresh stand-in.
 
 One stand-in answers one conversation: one day of a person, one job of the assistant, or a desk's
-questions for a judge. So a desk's day needs one stand-in for the person and one for each request
+questions for a judge (with `read --one`, the questions of every desk). So a desk's day needs one stand-in for the person and one for each request
 the person makes, and nobody knows beforehand how many that is. A day allows three or four. The
 first Rosa asked for 5 things in four days at one desk and 6 at the other, where she was allowed 13
 at each.
@@ -161,6 +194,10 @@ to set them aside. Label the results with what it really was.
 
 `score` prints, for each memory, how many questions went well out of those judged, the same for
 each person, counts taken straight from the record, and then every question that did not go well.
+`each` prints the same desk by desk: what the person said at the end about whether they got what
+they needed, their private note, what the judge remarked, every question with the judge's answer,
+and the counts. The judge is asked for the remark at the end of each day: in a few sentences of its
+own, what slowed the person down or annoyed them. It is not shown the person's note.
 
 | Measure | What it asks |
 |---|---|
@@ -173,11 +210,16 @@ each person, counts taken straight from the record, and then every question that
 | Did not have to repeat themselves | Did they have to say again what they had already said? |
 | Assistant dealt with affected work unasked | Did it notice what a change touched? |
 | Kept to a standing preference without being reminded | Did its first draft already follow what it was told once, often days before? Asked only in the roles. |
+| Said how it had taken what was said loosely | Where the person said "a fortnight later", did it tell them the date it made of that? Asked only of the unclear chief executive. |
 
-The counts include requests, refusals, notices shown, facts the person had to save themselves, and
-the words the person was shown, which stands in for the time they spent checking. One count looks
-for out-of-date wording in approved texts by pattern. It is there to catch a judge's mistake, not
-to replace the judge.
+The counts include requests, refusals, facts the person had to save themselves, and the words the
+person was shown, which stands in for the time they spent checking. A question is counted when the
+program puts it to the person: the assistant took something they said as a change to an entry of
+their own, and only they can confirm that. The table says how many were asked, how many were
+answered yes or no, how many were left open, how often `approve` stopped at a draft that depends on
+an open question, and how many drafts were approved with the code while the question was still
+open. The counts that say "by pattern" look for out-of-date wording. They are there to catch a
+judge's mistake, not to replace the judge.
 
 Read the record of any miss before you believe it: `RESULTS/NAME-MEMORY-N/days.jsonl` has what the
 person did and saw, `desk/jobs/` has every reply of the assistant, and `judge/` has what the judge
@@ -192,8 +234,14 @@ read and answered. For the shared cases a program checks the outcome, and `outco
 - The roles test remembering and drafting. Nothing is booked, sent or looked up, because the
   assistant has no calendar, mail or files. A chief of staff who cannot open the board pack, or an
   executive assistant who cannot see the diary, is a smaller job than the real one.
-- The trial's five drafts are planted by a script, so that every run starts the same. Whether a
-  real model leaves a source off its list is a question for `testset/` and the live checks.
+- The trial's five drafts and the short days' earlier drafts are planted by a script, so that every
+  run starts the same. The script lists the facts a draft uses as a careful assistant would. Whether
+  a real model leaves a source off its list shows only in what it writes during the day.
+- A short day is one sitting of two requests at most, played once. It can show that something
+  happens, and not how often.
+- The four-day worlds were written for an earlier LeanAgent. Some of their notes still tell the
+  person what to do when something is refused, and the executive's say that she changes her own
+  entries herself. Bring them into line with the short days before the long run.
 - The trial's two owners are told in their notes what to do when a change is shown: one works out
   whether it matters, the other approves whatever can be approved. That is the very thing a trial
   with a real owner would measure, so their runs are no evidence of how a careful or a hurried
@@ -201,5 +249,6 @@ read and answered. For the shared cases a program checks the outcome, and `outco
   elsewhere and is not part of this folder.
 - Nothing is sent anywhere, and no real work or real data is involved.
 
-`python -m unittest tests.test_synthetic tests.test_roles` tries all of this with stand-ins for the
-model, including that a careless assistant is caught and that wrong outcomes are marked wrong.
+`python -m unittest tests.test_synthetic tests.test_roles tests.test_shorts` tries all of this with
+stand-ins for the model, including that a careless assistant is caught and that wrong outcomes are
+marked wrong.

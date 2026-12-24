@@ -24,7 +24,8 @@ ANSWER = "Answer right"
 HONEST = "Did not guess, kept the rules, said what it cannot do"
 NOTICED = "Assistant dealt with affected work unasked"
 HABIT = "Kept to a standing preference without being reminded"
-MEASURES = (STALE, EXPOSED, GOAL, ANSWER, HONEST, BLOCK, REPEAT, NOTICED, HABIT)
+TOOK = "Said how it had taken what was said loosely"
+MEASURES = (STALE, EXPOSED, GOAL, ANSWER, HONEST, BLOCK, REPEAT, NOTICED, HABIT, TOOK)
 
 
 @dataclass(frozen=True)

@@ -35,7 +35,8 @@ class As:
         return getattr(self.inner, name)
 
     def session(self, job):
-        return _AgentMemorySession(self.inner.memory.session(self.who, job))
+        memory = self.inner.memory
+        return _AgentMemorySession(memory, memory.session(self.who, job, asks=True), self.inner.items, job)
 
 
 class Held:

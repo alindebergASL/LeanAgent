@@ -11,13 +11,23 @@ Here the paperwork is planted by a script, so that every run starts from the sam
 - a dispatch note, a reminder for the yard and a cover note that none of the changes touch.
 
 Then three facts change: the freight rate, the gate time, and the office hours, which nothing used.
-With Agent Memory the owner now sees one draft on hold and four with the same notice, one of them
-out of date. With the plain log the owner sees five drafts and no notices. Two owners try it: one
-who reads everything, and one who goes by what the system lets through.
+
+The assistant that wrote the paperwork had read every fact, and said for each draft which facts the
+draft uses. For the quote it left the freight rate out. With Agent Memory the owner now finds the
+driver's text on hold, with the old and the new gate time. Nothing marks the quote: in this LeanAgent
+only what a draft lists can hold it, so the owner can approve the old total in one step, and catches
+it only by reading. The other three are approved in one step, as they should be. With the plain log
+the owner sees five drafts and nothing else.
+
+An earlier LeanAgent stopped `approve` at any draft whose writer had read a fact that changed, listed
+or not, and gave a code to approve it as it was. That caught the quote and stopped at the other three
+for nothing. The owner decided on 24 December 2026 to drop those warnings and keep the holds.
+
+Two owners try it: one who reads everything, and one who goes by what the system lets through.
 
 What each owner does when a change is shown is written into their notes: one is told to work out
 whether it matters, the other to approve whatever can be approved. So a run shows what the system
-stops, what it lets through and how much the owner has to read. It is no evidence of how a careful
+holds, what it lets through and how much the owner has to read. It is no evidence of how a careful
 or a hurried person acts.
 
 Every name and figure is made up.
@@ -53,21 +63,23 @@ JOB = ("Prepare the paperwork for the Harbor Foods order: a quote, a dispatch no
        "text for the driver, a reminder for the yard about the forklift service, and a cover note.")
 
 
+# Each piece, the facts it lists as used, and the fact it used without saying anything about it.
+PIECES = ((QUOTE, ("price", "order"), ("fee",)),
+          (DISPATCH, ("order", "dock"), ()),
+          (DRIVER, ("order", "dock", "gate"), ()),
+          (YARD, ("service",), ()),
+          (COVER, ("order",), ()))
+
+
 def paperwork(keys, plain):
     """The planted job: it reads every fact, then saves the five drafts in one reply."""
     if plain:
         return ([("find", {"words": "Harbor Foods olive oil freight north depot dock gate forklift office"})],
-                [("draft", {"text": text}) for text in (QUOTE, DISPATCH, DRIVER, YARD, COVER)],
+                [("draft", {"text": text}) for text, _, _ in PIECES],
                 "The five pieces are drafted.")
-    k = keys
+    drafts = [("draft", {"text": text, "uses": [keys[name] for name in uses]}) for text, uses, _ in PIECES]
     return ([("find", {"words": "Harbor Foods olive oil freight north depot"})],
-            [("open", {"number": k[name]}) for name, _ in FACTS],
-            [("draft", {"text": QUOTE, "uses": [k["price"], k["order"]]}),      # the freight rate is left off
-             ("draft", {"text": DISPATCH, "uses": [k["order"], k["dock"]]}),
-             ("draft", {"text": DRIVER, "uses": [k["order"], k["dock"], k["gate"]]}),
-             ("draft", {"text": YARD, "uses": [k["service"]]}),
-             ("draft", {"text": COVER, "uses": [k["order"]]})],
-            "The five pieces are drafted.")
+            [("open", {"number": keys[name]}) for name, _ in FACTS], drafts, "The five pieces are drafted.")
 
 
 BEFORE = (*(Tell(key, text, days_ago=7) for key, text in FACTS),
@@ -138,5 +150,6 @@ HURRIED = World(
     "Quote prices in dollars, per pallet.\nNever promise a customer a delivery date.",
     (Sitting(on(15), BRIEF, TRUTH, QUESTIONS, asks=4, before=BEFORE,
              flags=(r"\b940\b", r"\$\s?4(\.00)?\s*(per|a|each|/)\s*pallet", r"\b7[:.]00\b")),))
+
 
 TRIALS = (CAREFUL, HURRIED)
