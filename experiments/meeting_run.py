@@ -56,18 +56,12 @@ class _Conversation(bridge._Conversation):
         return "\n\n".join(f"RESULT OF CALL {n} ({names.get(i, '?')})\n{text}"
                            for n, (i, text) in enumerate(results, 1))
 
-    def say(self, text):
-        if self.ticket:                  # it is asked to say its last words again, shorter
-            return self._send(text)
-        return super().say(self._so_far(text) if self.past else text)
-
     def answer(self, results):
-        return super().answer(results) if self.ticket or not self.past else self.say(self._told(results))
-
-    def _so_far(self, text):
+        if self.ticket or not self.past:
+            return super().answer(results)
         first, *rest = self.past         # whoever answers now has seen none of it
         said = [f"YOUR REPLY\n{x}" if n % 2 == 0 else x for n, x in enumerate(rest)]
-        return "\n\n".join([first, "THE CONVERSATION SO FAR", *said, text])
+        return self.say("\n\n".join([first, "THE CONVERSATION SO FAR", *said, self._told(results)]))
 
 
 class BreaksOff:

@@ -360,22 +360,9 @@ class Trouble(MeetingCase):
 
 
 class Telling(MeetingCase):
-    def test_last_words_that_are_too_long_are_asked_for_again_once(self):
-        long = "word " * 101
-        report = self.check(READ, agenda("- Slide: promised by Mei"), long, "Mei promised the slide.")
-        self.assertEqual(report.text, "Mei promised the slide.")
-        self.assertIn("it is 101 words", self.model.history[-2])
-        (self.files / "new.txt").write_text("Room 4.")
-        self.assertEqual(self.check(long, long).text, long)      # then the owner gets what there is
-        (self.files / "new.txt").write_text("Room 5.")
-        self.assertEqual(self.check(long, steps=1).text, long)   # so too at a limit
-        self.assertEqual(self.desk.work("Tidy up.", Scripted(long)).text, long)     # and in any other job
-
-    def test_a_check_that_broke_off_there_goes_on_from_the_long_words(self):
-        def lost(_):
-            raise ConnectionError("lost")
-        self.assertIn("did not finish", self.check(READ, agenda("- Slide: Mei"), "word " * 101, lost).text)
-        self.assertEqual(self.check("Mei promised the slide.").text, "Mei promised the slide.")
+    def test_the_owner_gets_the_assistants_message_whatever_its_length(self):
+        long = "word " * 300
+        self.assertEqual(self.check(READ, agenda("- Slide: promised by Mei"), long).text, long)
 
     def test_the_assistant_is_shown_what_the_owner_was_told_last(self):
         self.check(READ, agenda("- Slide: promised by Mei"), "Mei promised the slide.")

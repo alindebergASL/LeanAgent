@@ -102,7 +102,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
             fresh.append(number)
         return answer
 
-    ask, new, pending, seen, step, long = conversation.say, job, None, [], 0, ""
+    ask, new, pending, seen, step = conversation.say, job, None, [], 0
     for raw, spent, results in past or ():
         reply = conversation.recall(new, raw)
         used += spent
@@ -128,11 +128,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                 break
             used += reply.tokens
             record("reply", raw=reply.raw, tokens=reply.tokens)
-        text = reply.text or long
-        if keeper and not (reply.stopped or reply.calls or long) and step < steps and used < tokens and (
-                shorter := keeper.shorter(text)):
-            ask, new, long = conversation.say, shorter, text     # once: then the owner gets what there is
-            continue
+        text = reply.text
         if reply.stopped or not reply.calls:
             ended = reply.stopped or "done"
             break

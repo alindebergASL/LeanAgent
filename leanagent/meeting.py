@@ -18,10 +18,8 @@ from .files import parts
 from .loop import MARK, Outcome
 
 BANNER = "> LeanAgent: "     # starts the program's own lines at the top of agenda.md
-WORDS = 80                   # what a message to the owner should take
-MOST = 100                   # words from which the assistant has to say it again, shorter
 
-INSTRUCTIONS = f"""You keep one agenda current for a meeting. It is for the owner alone.
+INSTRUCTIONS = """You keep one agenda current for a meeting. It is for the owner alone.
 agenda TEXT USES: save the whole agenda, in place of the last one. In uses, list every part, entry and item it relies on. It also goes on relying on what the last one did, so nothing has to be opened again for that.
 Open only what is different, and what you need to deal with it. Whatever else you open counts as read for all you write in this job, and when it changes the owner is asked to look at a note that has nothing to do with it.
 On the agenda, keep apart what has only been promised, what has arrived and what the owner has approved. Arriving is not being approved. Take out what was withdrawn.
@@ -31,7 +29,7 @@ The owner's own lines on the agenda stay exactly as they are, even if one looks 
 Write drafts for other people last, in a reply of their own, once everything else is saved.
 Leave out what belongs to another meeting or customer, and say that you did.
 If the news changes nothing and nothing is on hold, save nothing and say so.
-Your last words are a message to a busy person, in place of the usual report: at most {WORDS} words. First what changed, then what they have to do that is new, then what you are unsure of in this news. They have the agenda and the page, so leave out what you saved, what is as it was and what they were told before. New decisions, drafts to read and what is due today or overdue are listed under your message by the program, so leave those out too."""
+Your last words are a message to a busy person who may read nothing else, in place of the usual report. You decide what they need to know now: what changed, what they have to do, what is due or late, what you are unsure of. Be brief, but never at the cost of something they could miss or get wrong. The program lists new decisions, new drafts and what is due under your message, so there is no need to spell those out twice."""
 
 TOOLS = [{
     "name": "agenda", "description": "Save the whole agenda, in place of the last one.",
@@ -226,14 +224,6 @@ class Meeting:
             read = [n for n in self._changes(number) if n in self.session.read]
             uses, more = [*dict.fromkeys([*uses, *read])], {"replaces": number}
         return "draft", {"text": self.state["title"] + text, "uses": uses, **more}
-
-    def shorter(self, text):
-        """What to answer to last words that are too long for the owner, or "" if they will do."""
-        words = len(text.split())
-        return self.tools and words > MOST and (
-            f"The owner has not been sent that: it is {words} words. Say it again in at most {WORDS}, with only what "
-            "changed and what is new for them to do. If something has to go, keep what they could get wrong "
-            "without you.") or ""
 
     def _unmerged(self, number):
         """Whether the agenda was written before an edit of the owner's, and so is without it."""
