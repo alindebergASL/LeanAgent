@@ -72,7 +72,7 @@ leanagent desk done NUMBER "It came."        # take something off the list yours
 - If something had changed before the assistant wrote a note, it is told, opens the change and writes the note again.
   You rely on the assistant there: if it has seen the change and still writes the old words, nothing stops it.
   A change after the note was written stops it only if the note lists what changed.
-  For the agenda itself it is not told. In the two real runs of the week 4 of 10 and 5 of 11 agendas would have
+  For the agenda itself it is not told. In the two real runs of the week 4 of 10 and 4 of 11 agendas would have
   been sent back, mostly over a withdrawn slide that each of them already said was withdrawn.
 - If you move the meeting, check the notes and the agenda that name the old time: nothing stops them.
 - After each check you get a short message: what changed and what you have to do. The assistant decides what goes

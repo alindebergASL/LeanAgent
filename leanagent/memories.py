@@ -374,7 +374,7 @@ class _AgentMemorySession:
             try:
                 probe.open(change)
             except agent_memory.NotFound:
-                return ""       # it can't be opened, so writing again would not help
+                continue        # it can't be opened, so writing again would not help
             found.append(f"#{change}")
         return found and (
             f"\nBut before you wrote it, or in the same reply, something changed that you or the notes under it had"
