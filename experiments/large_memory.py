@@ -434,7 +434,8 @@ ONE_AT_A_TIME = ("\n\nOne thing about the commands, not about the job: send one 
 def serve(out, way):
     from synthetic import bridge
     bridge.HOW = bridge.HOW.rstrip() + ONE_AT_A_TIME + "\n"
-    board = bridge.Switchboard(out / way / "bridge", minutes=60)
+    # A worker sees this path, so it must not tell which way it plays.
+    board = bridge.Switchboard(out / f"room{WAYS.index(way) + 1}", minutes=60)
     board.serve()
     print(f"Ready: python3 {board.client} take SEAT NAME", flush=True)
 
