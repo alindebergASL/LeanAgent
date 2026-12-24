@@ -116,9 +116,10 @@ pip install -e '.[code]'
 leanagent desk work "What do the open invoices add up to?" --model claude:MODEL --code
 ```
 
-With `--code`, on `work`, `check`, `watch` or `resume`, the assistant gets one more tool, `code`: it writes a short Python program that searches and
-reads memory, and gets back what the program prints. That suits work that is awkward one entry at a
-time, such as adding up sixty invoices. It is off unless you ask for it.
+With `--code`, on `work`, `check`, `watch` or `resume`, the assistant gets one more tool, `code`: it
+writes a short Python program that searches and reads memory, and gets back what the program prints.
+That suits work that is awkward one entry at a time, such as adding up sixty invoices. It is off unless
+you ask for it.
 
 The program runs in [Monty](https://github.com/pydantic/monty), a separate process with a Python made for code
 that a model wrote. It has no files, no network and no other programs. It is stopped after 5 seconds of its own
