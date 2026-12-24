@@ -53,8 +53,9 @@ and for prices. A draft that a later job redoes is checked against what is true 
 
 What the rest of a draft says needs a reader: 55 questions in a full run, and a few more when a job
 redoes earlier drafts or writes extra ones. They go in `to-read.csv` without the right answer or the name
-of the memory. If a model reads them, check some of its answers yourself. **Until all are answered the scores are not final**,
-and `score` says so first: a draft can have every line right and still tell the owner the opposite.
+of the memory. If a model reads them, check some of its answers yourself. **Until all are answered yes or
+no the scores are not final**, and `score` says so first: a draft can have every line right and still tell the owner the opposite.
+Any other answer, such as "unsure", leaves its question open, and `read` asks it again.
 
 What counts is what the owner could approve once a job is done. That includes an earlier draft that the
 job brought back by withdrawing its replacement. If a draft could be any of several, or fits none, no

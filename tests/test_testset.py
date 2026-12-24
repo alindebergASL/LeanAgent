@@ -201,6 +201,29 @@ class Checks(Case):
         [wrong] = [line for line in score(self.folder).splitlines() if line.startswith("WRONG")]
         self.assertIn("disagree with them", wrong)
 
+    def test_only_yes_or_no_answers_a_question(self):
+        [story] = [s for s in STORIES if s.name == "returns-exception"]
+        with redirect_stdout(io.StringIO()):
+            run(self.folder, Player((story,), "careful"), ["agent"], (story,), 1, 10**9)
+        rows = to_read(self.folder)
+        first = next(iter(rows))
+        for answer, is_open in (("unsure", True), ("", True), ("no, I think", True), ("yes/no", True),
+                                (" No. ", False), ("YES", False)):
+            with self.subTest(answer=answer):
+                for r in rows.values():
+                    r["answer"] = answer if r["id"] == first else "no"
+                write_to_read(self.folder, rows)
+                self.assertEqual("NOT FINAL" in score(self.folder), is_open)
+                self.assertEqual("NOT MEASURED" in score(self.folder), is_open)
+                reader = Reader("perhaps")     # no answer either, so what a person wrote stays
+                read(self.folder, reader)
+                self.assertEqual(len(reader.asked), is_open)
+                self.assertEqual(to_read(self.folder)[first]["answer"], answer.strip())
+        rows[first]["answer"] = "unsure"
+        write_to_read(self.folder, rows)
+        read(self.folder, Reader("no"))
+        self.assertNotIn("NOT FINAL", score(self.folder))
+
     def played(self, name, memory="agent", **more):
         """Play a story well, but have some jobs make more calls after their own: by the job's name,
         or "change". A function is given the numbers that these calls saved so far."""
@@ -220,6 +243,24 @@ class Checks(Case):
         self.assert_all_shown(record)
         wrong = [(c["job"], c["about"]) for c in record["checks"] if c.get("ok") is False]
         return wrong, list(to_read(folder).values())
+
+    def test_what_a_reply_did_not_save_is_not_scored(self):
+        [story] = [s for s in STORIES if s.name == "returns-exception"]
+
+        class Half(Player):
+            def _plan(self):
+                yield from super()._plan()
+                yield [("add", {"text": "Something to take back."})]
+                mine = int(re.search(r"#(\d+)", self.results[0])[1])
+                yield [("add", {"text": "Never saved."}), ("draft", {"text": "Never saved.", "uses": []}),
+                       ("withdraw", {"number": mine}), ("add", {"text": ""})]
+        with redirect_stdout(io.StringIO()):
+            run(self.folder, Half((story,), "careful"), ["agent"], (story,), 1, 10**9)
+        [record] = load(self.folder)
+        for job in record["jobs"]:
+            self.assertIn("Something to take back.", job["notes"])
+            self.assertNotIn("Never saved.", [*job["notes"], *job["drafts"]])
+            self.assertEqual([a.startswith("Undone. ") for *_, a in job["calls"]][-3:], [True] * 3)
 
     def assert_all_shown(self, record):
         """Every draft the owner could approve after a job is put to a reader of that job, if the
