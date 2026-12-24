@@ -375,25 +375,21 @@ class Telling(MeetingCase):
         self.check("Nothing.")
         self.assertNotIn("told last time", self.model.history[0])
 
-    def test_a_new_decision_is_told_as_its_question(self):
-        ask = lambda text: [("add", {"text": text, "uses": [], "page": {"kind": "to decide", "who": "the owner"}})]
-        report = self.check(READ, ask("Mei sent the slide at 11.05 and it is not approved. Do you approve it? It came early."),
-                            ask("Choose a room. " + "It matters. " * 30), agenda("- Slide: here"), "The slide is here.")
-        first, second = report.text.split("For you to decide:\n")[1].split("\n")
-        self.assertRegex(first, r"^- #\d+: Do you approve it\?$")
-        self.assertRegex(second, r"^- #\d+: Choose a room\. It matters\.")
-        self.assertLess(len(second), 220)
-
-    def test_what_is_due_is_told_with_every_message_and_a_replaced_draft_is_not(self):
-        owe = lambda who, due, text: ("add", {"text": text, "uses": [], "page": {"kind": "owed", "who": who, "due": due}})
-        note = lambda **more: ("draft", {**{"text": "To: Ann\nIs the room booked?", "uses": []}, **more})
-        report = self.check(READ, agenda("- Slide: Mei", more=[owe("Ann", "2027-01-18", "Book the room."),
-                                                               owe("Luis", "2027-01-19", "The budget.")]), [note()],
-                            lambda _: [note(text="To: Ann\nPlease book it.", replaces=[*self.desk._drafts][-1])], "Done.")
-        self.assertIn("Due today or overdue:\n- #", report.text)
-        self.assertIn("Ann, due Monday 18 January 2027: Book the room.", report.text)
-        self.assertNotIn("The budget.", report.text)
-        self.assertRegex(report.text, r"Drafts to read: #\d+ \(To: Ann\)$")
+    def test_the_assistant_is_told_what_is_due_and_the_owner_only_gets_its_own_words_and_the_drafts(self):
+        page = lambda text, due, **more: ("add", {"text": text, "uses": [], "page": {"due": due, **more}})
+        note = lambda **more: ("draft", {"text": "To: Ann\nIs the room booked?", "uses": [], **more})
+        report = self.check(READ, agenda("- Slide: Mei", more=[
+            page("Book the room.", "2027-01-18", kind="owed", who="Ann"),
+            page("The budget.", "2027-01-19", kind="owed", who="Luis"),
+            page("It came at 11.05. Do you approve the slide? It is early.", "2027-01-18", kind="to decide")]),
+            [note()], lambda _: [note(replaces=[*self.desk._drafts][-1])], "Ann has not booked the room.")
+        self.assertRegex(report.text, r"\AAnn has not booked the room\.\nDrafts to read: #\d+ \(To: Ann\)\Z")
+        (self.files / "new.txt").write_text("Room 4.")
+        self.check("Nothing.")
+        told = self.model.history[0].split("Due today or overdue")[1]
+        self.assertIn("Ann, due Monday 18 January 2027: Book the room.", told)
+        self.assertRegex(told, r"- #\d+, due Monday 18 January 2027: Do you approve the slide\?")
+        self.assertNotIn("The budget.", told)
 
 
 class NextWeek(MeetingCase):
@@ -415,7 +411,6 @@ class NextWeek(MeetingCase):
         self.assertIn(f"The agenda of the last meeting is #{old}", self.model.history[0])
         self.assertIn("owed · Luis", self.model.history[0])
         self.assertNotIn("Private", self.page.read_text())
-        self.assertIn("Your own lines from the agenda before are not on this one", self.meeting.state["said"])
         [kept] = self.desk.folder.glob("agenda-*.md")
         self.assertIn("- Private", kept.read_text())
 

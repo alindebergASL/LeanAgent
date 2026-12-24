@@ -29,7 +29,7 @@ The owner's own lines on the agenda stay exactly as they are, even if one looks 
 Write drafts for other people last, in a reply of their own, once everything else is saved.
 Leave out what belongs to another meeting or customer, and say that you did.
 If the news changes nothing and nothing is on hold, save nothing and say so.
-Your last words are a message to a busy person who may read nothing else, in place of the usual report. You decide what they need to know now: what changed, what they have to do, what is due or late, what you are unsure of. Be brief, but never at the cost of something they could miss or get wrong. The program lists new decisions, new drafts and what is due under your message, so there is no need to spell those out twice."""
+Your last words are a message to a busy person who may read nothing else, in place of the usual report. You decide what they need to know now: what changed, what they have to do, what is due or late, what you are unsure of. Be brief, but never at the cost of something they could miss or get wrong. Only new drafts are listed under your message by the program; the rest is up to you."""
 
 TOOLS = [{
     "name": "agenda", "description": "Save the whole agenda, in place of the last one.",
@@ -398,6 +398,9 @@ class Meeting:
                         + ", ".join(f"#{n}" for n in self._changes(number)) + ".")
         if late := set(sees["late"]) - set(s["seen"].get("late", ())):
             said.append("Overdue since the last check: " + ", ".join(f"#{n}" for n in sorted(late)) + ".")
+        if due := [i for i in self.desk.memory.items() if i.kind != "preference" and i.due and i.due <= now.date()]:
+            said.append("Due today or overdue, for you to weigh when you write to the owner:\n"
+                        + "\n".join(f"- {_item(i)}" for i in due))
         return "\n\n".join(said)
 
     def _after(self, done, job, now, back):
@@ -413,7 +416,6 @@ class Meeting:
             self._write()
             return self._report(f"{back}A check was given up: the model {done.ended}. These changes are not"
                                 " in the agenda:\n" + "\n".join(job["news"]))
-        first = "agenda" not in self.state["seen"]
         self._save(job=None, left=None, seen=sees, checked=job["at"], told=done.text)
         said, number = [back + done.text], self.number()
         if number is None:
@@ -428,14 +430,6 @@ class Meeting:
         if left := [i for i in items if i.number in job["named"] and not i.held]:
             said.append("Left as it was, though the news names them. Is it still open? "
                         + "; ".join(map(_item, left)))
-        ask = [i for i in items if i.kind == "to decide" and i.number not in job["items"]]
-        if ask:
-            said.append("For you to decide:\n" + "\n".join(f"- {_item(i)}" for i in ask))
-        today = now.date()
-        if due := [i for i in items if i.kind != "preference" and i.due and i.due <= today and i not in ask]:
-            said.append("Due today or overdue:\n" + "\n".join(f"- {_item(i)}" for i in due))
-        if first and self.state.get("private"):
-            said.append("Your own lines from the agenda before are not on this one. They are still in the old agenda.")
         if done.unsaved:
             said.append("NOT SAVED. The assistant tried these and never managed to:\n" + _barred("\n".join(done.unsaved)))
         agendas = self.desk.memory.marked(MARK + self.state["title"])

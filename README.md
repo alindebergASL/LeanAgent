@@ -73,7 +73,8 @@ leanagent desk done NUMBER "It came."        # take something off the list yours
   Then `approve` does not ask you to look at that change. So you rely on the assistant there: if it has seen the
   change and still writes the old words, nothing warns you. A change after the note was written asks you as before.
 - After each check you get a short message: what changed and what you have to do. The assistant decides what goes
-  in it. Under it the program lists new decisions, new drafts and what is due.
+  in it, and is told what is due or overdue before it writes. The program adds only new drafts to read and what went
+  wrong, such as an agenda that is out of date.
 - `python -m experiments.meeting_week` plays a made-up week with scripted replies, free. `experiments/meeting_run.py`
   plays the same week with a model as the assistant, and says how to rehearse that without one.
 - `synthetic/` here is only the part of the made-up users test that this run needs, copied from its own branch.
