@@ -5,7 +5,7 @@ Memory. Made-up data and scripted replies only: **no real model has used it.**
 
 | | Combined LeanAgent (a02403a) | This |
 | --- | --- | --- |
-| Lines, without the command line and the code for providers | 2,007 | 390 (340 without blank ones) |
+| Lines, without the command line and the code for providers | 2,007 | 392 (342 without blank ones) |
 | Tools the model gets, with everything on | 9 | 1 |
 
 It has no command line yet, no watch that runs by itself, and it borrows `leanagent/models.py` to reach a provider.

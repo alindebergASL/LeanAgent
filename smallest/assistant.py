@@ -98,7 +98,9 @@ class Desk:
         """What stands of the entries that start with this mark, oldest first."""
         cards = [c for c in self.owner.find(mark, count=10**9) if c.author == who and c.state in ("current", "on hold")]
         entries = [self.owner.open(c.number)[0] for c in cards]
-        return sorted((e for e in entries if e.text.startswith(mark)), key=lambda e: (e.dated, e.number))
+        # By place in the log: numbers are random, and many entries have the same date.
+        place = {n: i for i, n in enumerate(self.memory._ids("select number from entry where author = ? order by id", who))}
+        return sorted((e for e in entries if e.text.startswith(mark)), key=lambda e: place[e.number])
 
     def refresh(self):
         """Every file and line that was used and is different now gets a new entry in its place. So a

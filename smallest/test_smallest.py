@@ -275,3 +275,5 @@ def test_many_waiting_drafts_are_not_all_listed(desk):
     model = Scripted("Done.")
     desk.work("A job.", model)
     assert "and 5 older ones" in model.requests[0][2][0] and model.requests[0][2][0].count("| Letter") == 20
+    assert "| Letter 4…" not in model.requests[0][2][0] and "| Letter 5…" in model.requests[0][2][0]
+    assert [e.text.split()[-1] for e in desk.drafts()] == [str(i) for i in range(25)]
