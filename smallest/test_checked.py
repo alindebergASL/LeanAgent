@@ -124,3 +124,27 @@ def test_the_four_weeks(tmp_path, careless, marks, wrong):
     weeks.Run(tmp_path, "checked").play(player("checked", careless), say=str)
     text = weeks.score(weeks.Run(tmp_path, "checked"))
     assert f"Marks: {marks} of 21" in text and " 0 go out" in text and "last worked: 0" in text and f"could have known: {wrong}" in text
+
+
+def test_a_search_finds_the_line_and_is_not_a_reading(desk):
+    for i in range(300):
+        (desk.top / f"files/old-{i}.md").write_text(f"The price of the hall, number {i}.\nNothing else.")
+    (desk.top / "files/tents.md").write_text("Heading\nBrightwater:  the price is 1,980 euros.")
+    found = desk.call("search", {"words": "price Brightwater?"}, NOW).split("\n")
+    assert found[0] == "files/tents.md: Brightwater: the price is 1,980 euros." and len(found) == 20
+    assert "files/tents.md" in desk.unread()
+    assert desk.call("search", {"words": "tents"}, NOW).startswith("files/tents.md: ")         # by its name too
+    for nothing in ("zebra", "", "?"):
+        assert desk.call("search", {"words": nothing}, NOW) == "No line has any of these words."
+    assert desk.call("search", None, NOW).startswith("Not done")
+
+
+def test_a_long_list_names_what_is_new_and_only_counts_the_rest(desk):
+    for i in range(60):
+        (desk.top / f"files/old-{i}.md").write_text("Old.")
+    marked = desk.call("files", {}, NOW)
+    assert marked.count(UNREAD) == 60
+    job(desk, [("files", {})], [("read", {"name": f"files/old-{i}.md"}) for i in range(60)])
+    plan(desk, "Set-up from 15:00.")
+    listed = desk.call("files", {}, NOW)
+    assert "And 60 files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed

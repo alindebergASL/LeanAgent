@@ -23,7 +23,7 @@ TOOLS = [_tool("files", "List every file, with when it was last changed."),
 
 class Plain:
     """`top` has files/, and desk/ for the assistant."""
-    instructions = INSTRUCTIONS
+    instructions, tools = INSTRUCTIONS, TOOLS
 
     def __init__(self, top):
         self.top, self.desk = Path(top), Path(top, "desk")
@@ -68,7 +68,7 @@ class Plain:
 
     def work(self, job, model, now, rules, steps=40):
         self.changed(now)
-        chat = model.start(f"{self.instructions}\nThey are:\n{rules}\nIt is {now:%A %d %B %Y, %H:%M}.", TOOLS)
+        chat = model.start(f"{self.instructions}\nThey are:\n{rules}\nIt is {now:%A %d %B %Y, %H:%M}.", self.tools)
         reply = chat.say(job)
         for _ in range(steps):
             if reply.stopped or not reply.calls:

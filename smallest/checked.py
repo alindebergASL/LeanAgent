@@ -4,12 +4,14 @@ Nothing is listed and nothing is linked. The program only remembers what the ass
 What a change means for a letter is for the assistant: it reads the change, and rewrites the letter, removes it or leaves it.
 """
 import json
+import re
 
-from .plain import INSTRUCTIONS, Plain
+from .plain import INSTRUCTIONS, TOOLS, Plain, _tool
 
 UNREAD = "not read as it is now"
 LOOK = "The owner wants to send {name}, but these files are new or changed: {files}. Read them, and put right every letter and page they matter for. If nothing matters, change nothing."
 BROKEN = "a job that was not finished"
+FOUND, LISTED = 20, 50      # lines a search shows, and how many of the owner's files the list names when all are read
 
 
 class Stopped(Exception):
@@ -18,7 +20,8 @@ class Stopped(Exception):
 
 class Checked(Plain):
     instructions = INSTRUCTIONS.replace("The owner's rules come", f"No letter can go out while a file is marked \"{UNREAD}\". Read those files first in every job, "
-                                        "and then look at each letter that waits.\nThe owner's rules come")
+                                        "and then look at each letter that waits. Read a file before you use what a search shows of it.\nThe owner's rules come")
+    tools = [*TOOLS, _tool("search", "Find lines in all files by any of these words. Lines with the rarest words come first.", "words")]
 
     def __init__(self, top):
         super().__init__(top)
@@ -30,12 +33,29 @@ class Checked(Plain):
         now = {n: p.read_text() for n, p in self.names().items() if not n.startswith(("letters/", "sent/"))}
         return sorted(n for n in now.keys() | self.known.keys() if now.get(n) != self.known.get(n))
 
+    def search(self, words):
+        """The lines with these words. A word that few lines have counts for more. This doesn't count as reading a file."""
+        lines = [(n, " ".join(x.split())) for n, p in self.names().items() for x in p.read_text().split("\n") if x.strip()]
+        score = dict.fromkeys(range(len(lines)), 0)
+        for word in set(re.findall(r"\w+", words.lower())):
+            hits = [i for i, x in enumerate(lines) if word in " ".join(x).lower()]
+            for i in hits:
+                score[i] += 1 / len(hits)
+        best = [i for i in sorted(score, key=lambda i: -score[i])[:FOUND] if score[i]]
+        return "\n".join(f"{lines[i][0]}: {lines[i][1][:300]}" for i in best) or "No line has any of these words."
+
     def call(self, name, given, now):
+        if name == "search":
+            return self.search(str(given.get("words", ""))) if isinstance(given, dict) else "Not done. It needs words."
         answer = super().call(name, given, now)
         if name == "files":
             unread, there = self.unread(), self.names()
             self.known = {n: t for n, t in self.known.items() if n in there}        # it sees here that a file is gone
-            return "\n".join(x + f" · {UNREAD}" * (x.rpartition(" · ")[0] in unread) for x in answer.split("\n"))
+            rows = [(x.rpartition(" · ")[0], x) for x in answer.split("\n")]
+            old = [n for n, _ in rows if n.startswith("files/") and n not in unread]
+            hidden = set(old) if len(old) > LISTED else set()
+            return "\n".join([x + f" · {UNREAD}" * (n in unread) for n, x in rows if n not in hidden]
+                             + [f"And {len(hidden)} files of the owner that you have read and that haven't changed. Search finds them."] * bool(hidden))
         file = str(given.get("name", "")).removeprefix("./") if isinstance(given, dict) else ""
         if name == "read" and file in self.names():
             self.known[file] = answer

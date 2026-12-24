@@ -239,8 +239,8 @@ be written twice. It is safe, but it costs tokens. That is probably why 4 of the
 
 ## Plain files with one check at approval (built after the four weeks, 24 December 2026)
 
-`smallest/checked.py` on top of `smallest/plain.py`: 132 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
-same four file tools. **One rule: no letter goes out while there is a file that the assistant hasn't read as it now is.** The assistant lists nothing and
+`smallest/checked.py` on top of `smallest/plain.py`: 151 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
+same four file tools and a search. **One rule: no letter goes out while there is a file that the assistant hasn't read as it now is.** The assistant lists nothing and
 links nothing, so there is nothing for it to forget. What a change means for a letter is its own decision.
 
 - It counts its own notes and the agenda too, so a correction the owner makes there stops letters as well. It doesn't count the letters.
@@ -290,7 +290,7 @@ makes one of the letters wrong. 200 days for each number. **Right letters that w
 - No wrong letter went out, but the script always sees what a mail means. Whether a real model does is not tested. It also always leaves a right letter alone; a model that touches it up makes the owner read it again.
 - The test showed a hole, now closed: the reread for the first letter could change the second, and the owner's yes to the second then sent words the owner had not read.
 
-| Files | First reading, characters | The list of files, in every job | The check itself |
+| Files | First reading, characters | The list of files, before it was cut short (see below) | The check itself |
 | --- | --- | --- | --- |
 | 10 | 14,550 | 459 | under 1 ms |
 | 100 | 145,590 | 4,599 | 3 ms |
@@ -298,7 +298,23 @@ makes one of the letters wrong. 200 days for each number. **Right letters that w
 | 1,000 | 1,456,890 | 45,999 | 28 ms |
 
 With files of about 1,450 characters. **Nothing goes out until every old file was read once**, and 1,000 files are too many for one job, so it would have to take several. After that only new files need reading.
-The number of old files doesn't change what is held. There is no search: a fact in an old file is found only if the notes say where it is, or by reading the files again.
+The number of old files doesn't change what is held.
+
+### The search
+
+`search(words)` shows the 20 lines, from all files, that have any of the words. A word that few lines have counts for more. 11 lines of code, no index. What it shows doesn't count
+as read, so it can't let a letter go. When more than 50 of the owner's files are read and unchanged, the list of files only counts them: 1,000 old files take about 90 characters, and not 45,999.
+
+Tried with the 224 searches that Opus wrote in the large memory test, each on files of ten entries. An entry counts as found if any search of its job showed it:
+
+| Files | Needed entries found | Time for a search |
+| --- | --- | --- |
+| 300 | 84 of 84 | 14 ms |
+| 1,000 | 83 of 84 | 53 ms |
+| 1,000, and more of them about the same customers | 81 of 84 | 55 ms |
+
+Counting only how many of the words a line has found 80 of 84. These searches were written for a memory with one fact in each entry. In ordinary files a fact can be spread over several lines, and then
+a line may lack the word that was searched. That is not tried, nor whether a model searches when it should.
 
 ## The question it was meant to answer
 
