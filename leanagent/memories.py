@@ -228,7 +228,7 @@ class _AgentMemorySession:
     def rely(self, calls):
         """The job has read the page, and what else it was shown, without opening anything, so nothing
         would record what rests on it. An entry counts as opened once the job writes something that
-        lists it or names its person, and all of them once a draft lists nothing at all.
+        lists it or names its person, and all of them once a draft gives no list.
         Not before: then every draft would rest on the whole page."""
         for name, arguments in calls:
             if name not in ("add", "draft", "agenda") or not isinstance(arguments, dict):
@@ -236,7 +236,7 @@ class _AgentMemorySession:
             text, uses = str(arguments.get("text")), arguments.get("uses")
             for number, item in list(self._shown.items()):
                 if (item and page.mentioned(item, text) or isinstance(uses, list) and number in uses
-                        or name == "draft" and not uses):
+                        or name == "draft" and uses is None):
                     del self._shown[number]
                     try:
                         self.session.open(number)
@@ -374,7 +374,7 @@ class _AgentMemorySession:
             try:
                 probe.open(change)
             except agent_memory.NotFound:
-                return ""       # it can't be opened, so writing again would not help
+                continue        # it can't be opened, so writing again would not help
             found.append(f"#{change}")
         return found and (
             f"\nBut before you wrote it, or in the same reply, something changed that you or the notes under it had"

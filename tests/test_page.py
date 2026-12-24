@@ -1,3 +1,5 @@
+import re
+
 from leanagent import Refused, page
 
 from .scripted import Scripted
@@ -79,6 +81,16 @@ class Page(DeskCase):
             [draft] = self.do([("draft", {"text": "The revised budget is due on 20 January.", **uses})]).drafts
             self.do([("add", {"text": "The budget.", "replaces": [budget], "page": {"kind": "off"}})])
             self.assertEqual(self.desk.look(draft).state.startswith("on hold"), waits)
+
+    def test_an_empty_list_leaves_a_later_note_alone(self):
+        budget, notes = self.owe(), []
+        def then(answers):
+            notes.append(int(re.search(r"#(\d+)", answers[0])[1]))
+            return [("draft", {"text": "Use dock 2.", "uses": notes})]
+        [_, draft] = self.do([("draft", {"text": "Good morning.", "uses": []})],
+                             [("add", {"text": "Dock 2 is open late."})], then).drafts
+        self.do([("add", {"text": "The budget.", "replaces": [budget], "page": {"kind": "off"}})])
+        self.assertEqual(self.desk.look(draft).state, "current")
 
     def test_the_known_gap_a_draft_that_lists_something_else_only_goes_out_stale(self):
         budget, dock = self.owe(), self.desk.memory.tell("Dock 2 is open.")

@@ -582,6 +582,12 @@ class SeenBeforeWriting(DeskCase):
         super().setUp()
         self.price, self.van = (self.desk.memory.tell(t) for t in ("Tiles cost $12.", "The van is booked for Monday."))
 
+    def play(self, model):
+        """A step that raises, as a failed check in it does, only ends the job. So look how it ended."""
+        done = self.desk.work("x", model)
+        self.assertEqual(done.ended, "done")
+        return done
+
     def correct(self, old, text):
         return self.desk.memory.memory.owner().add(text, [old]).number
 
@@ -590,7 +596,7 @@ class SeenBeforeWriting(DeskCase):
 
     def note(self):
         """A note of an earlier job, whose writer had also read the price."""
-        self.desk.work("x", Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
+        self.play(Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
                                      [("add", {"text": "Ask Ann to load the van.", "uses": [self.van]})], "Done."))
         [found] = [c.number for c in self.desk.memory.memory.owner().find("load the van") if c.author == "leanagent"]
         return found
@@ -599,7 +605,7 @@ class SeenBeforeWriting(DeskCase):
         note = self.note()
         new = self.correct(self.price, "Tiles cost $14.")
         draft = {"text": "Ann, please load the van.", "uses": [note]}
-        first, second = self.desk.work("x", Scripted(
+        first, second = self.play(Scripted(
             [("open", {"number": note})], [("draft", draft)],
             lambda a: (self.assertIn(f"had read: #{new}. Open that", a[0]), [("open", {"number": new})])[1],
             lambda a: [("draft", {**draft, "replaces": self.first()})], "Done.")).drafts
@@ -613,7 +619,7 @@ class SeenBeforeWriting(DeskCase):
         note = self.note()
         self.correct(self.price, "Tiles cost $14.")
         draft = {"text": "Ann, please load the van.", "uses": [note]}
-        first, second = self.desk.work("x", Scripted(
+        first, second = self.play(Scripted(
             [("open", {"number": note})], [("draft", draft)],
             lambda a: [("draft", {**draft, "replaces": self.first()})],
             lambda a: (self.assertIn("But before", a[0]), "Done.")[1])).drafts
@@ -625,7 +631,7 @@ class SeenBeforeWriting(DeskCase):
             plan.append(self.number(a[0]))
             return [("draft", {"text": "Ann, please load the van.", "uses": [self.van]}),
                     ("add", {"text": "Bo brings the ramp.", "replaces": plan, "uses": []})]
-        first, second = self.desk.work("x", Scripted(
+        first, second = self.play(Scripted(
             [("open", {"number": self.van}), ("add", {"text": "Bo owes the ramp.", "uses": []})][::-1], together,
             lambda a: (self.assertIn("draft it again in a later reply", a[0]), [
                 ("draft", {"text": "Ann, please load the van.", "uses": [self.van], "replaces": self.first()})])[1],
@@ -636,16 +642,27 @@ class SeenBeforeWriting(DeskCase):
         model = Scripted([("open", {"number": self.price}), ("open", {"number": self.van})],
                          [("draft", {"text": "Ann, please load the van.", "uses": [self.van]})],
                          lambda a: (self.assertNotIn("But before", a[0]), "Done.")[1])
-        [draft] = self.desk.work("x", model).drafts
+        [draft] = self.play(model).drafts
         self.correct(self.price, "Tiles cost $14.")
         self.desk.approve(draft)
 
     def test_a_change_the_assistant_may_not_open_is_not_told_to_it(self):
         note = self.note()
         self.desk.memory.memory.owner().add("Tiles cost $14, a secret.", [self.price], labels=["prices"])
-        self.desk.work("x", Scripted(
+        self.play(Scripted(
             [("open", {"number": note})], [("draft", {"text": "Ann, please load the van.", "uses": [note]})],
             lambda a: (self.assertNotIn("But before", a[0]), "Done.")[1]))
+
+    def test_a_change_it_may_not_open_does_not_hide_one_that_it_may(self):
+        owner, new = self.desk.memory.memory.owner(), []
+
+        def change(_):
+            owner.add("Tiles cost $14, a secret.", [self.price], labels=["prices"])
+            new.append(self.correct(self.van, "The van is booked for Friday."))
+            return [("draft", {"text": "Ann, please load the van on Monday.", "uses": []})]
+        self.play(Scripted(
+            [("open", {"number": self.price}), ("open", {"number": self.van})], change,
+            lambda a: (self.assertIn(f"had read: #{new[0]}. Open that", a[0]), "Done.")[1]))
 
 
 if __name__ == "__main__":
