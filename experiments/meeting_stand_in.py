@@ -58,7 +58,7 @@ class Assistant:
         items = {who: int(n) for n, who in re.findall(r"^\| #(\d+) · (?:owed|to decide) · ([^·]+?) · ", first, re.M)}
         changes = re.search(r"opened these changes and saved it again: (.*)\.", first)
         text = "\n".join(re.findall(r"^\| (.*)$", (re.search(
-            r"^The agenda now:\n((?:\|.*\n?)+)", first, re.M) or [0, ""])[1], re.M))
+            r"^The agenda now, .*:\n((?:\|.*\n?)+)", first, re.M) or [0, ""])[1], re.M))
         reading = [("read", {"name": n}) for n in self._files(first)] + [
             ("open", {"number": int(n)}) for n in re.findall(r"\d+", changes[1] if changes else "")]
         seen = "\n".join((yield reading)) if reading else ""

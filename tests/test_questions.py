@@ -65,6 +65,24 @@ class Questions(DeskCase):
         with self.assertRaises(ReviewFirst):        # the code was for the other draft
             self.desk.approve(self.old, first.exception.code)
 
+    def test_the_newest_question_about_an_entry_is_answered_first(self):
+        """A yes closes the others. If that were the newest, the owner's latest word would be lost."""
+        five, six = self.correct(), self.correct("Freight to Denver is $6 a unit.", draft="Freight: $600")
+        older, newer = [q.number for q, _ in self.desk.questions()]
+        with self.assertRaisesRegex(Refused, f"#{newer} is a newer question"):
+            self.desk.answer(older, True)
+        self.desk.answer(newer, True)
+        self.assertEqual([], self.desk.questions())
+        self.desk.approve(six)
+        with self.assertRaises(Refused):
+            self.desk.approve(five)
+
+    def test_after_a_no_to_the_newest_the_older_question_can_be_answered(self):
+        self.correct(), self.correct("Freight to Denver is $6 a unit.")
+        older, newer = [q.number for q, _ in self.desk.questions()]
+        self.desk.answer(newer, False)
+        self.assertTrue(self.desk.answer(older, True))
+
     def test_a_new_question_makes_a_new_code(self):
         self.correct()
         with self.assertRaises(ReviewFirst) as first:

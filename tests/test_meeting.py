@@ -11,7 +11,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from leanagent import Desk, Refused
-from leanagent.__main__ import main
+from leanagent.__main__ import listing, main
 from leanagent.meeting import Busy
 from leanagent.models import Reply
 
@@ -94,7 +94,7 @@ class Checking(MeetingCase):
         self.first()
         self.plan.write_text(PLAN.replace("by Mei", "by Dara"))
         self.check(READ, agenda("- Slide: promised by Dara", "Dara"), "Done.")
-        self.assertIn("plan.md: changed, 1 earlier part changed or gone\n| - Slide by Dara", self.model.history[0])
+        self.assertRegex(self.model.history[0], "plan.md: changed, 1 earlier part changed or gone\n#[0-9]+\n[|] - Slide by Dara")
         self.assertNotIn("Luis", self.model.history[0])
         self.assertEqual(self.desk.look(self.meeting.number()).state, "current")
 
@@ -132,7 +132,7 @@ class Checking(MeetingCase):
         self.check([("open", {"number": fact})], [("agenda", {"text": "- Room 4", "uses": [fact]})], "Done.")
         new = self.desk.memory.memory.owner().add("The room is 5.", [fact]).number
         self.check([("open", {"number": new})], [("agenda", {"text": "- Room 5", "uses": [new]})], "Done.")
-        self.assertIn(f"opened these changes and saved it again: #{new}", self.model.history[0])
+        self.assertIn(f"with these changes in uses. Open those you were not shown: #{new}", self.model.history[0])
         self.assertEqual((self.desk.look(self.meeting.number()).state, self.text()), ("current", "- Room 5"))
 
     def test_a_change_that_was_not_opened_leaves_it_on_hold_and_the_owner_is_told_once(self):
@@ -144,6 +144,77 @@ class Checking(MeetingCase):
         self.assertIn("OUT OF DATE", self.page.read_text())
         self.check()
         self.assertFalse(self.asked())
+
+    def _note(self, uses):
+        """The budget moves to Friday after a check in which this note was written from what the job
+        itself shows, with nothing read or opened. Its state after that."""
+        self.first("- Budget: Luis, Tuesday")
+        self.plan.write_text(PLAN.replace("by Luis", "by Luis, due Wednesday"))
+
+        def write(job):
+            self.job = job
+            news, now = (int(re.search(x, job)[1]) for x in (r"#(\d+)\n\| - Budget by Luis, due Wed", r"agenda now, #(\d+)"))
+            return [("draft", {"text": "Dear Dana, the budget comes on Wednesday.", **uses(news, now)})]
+
+        self.check(write, "Done.")
+        note = [n for n in self.desk._drafts if "Dana" in self.desk.look(n).text][0]
+        self.assertEqual("current", self.desk.look(note).state)
+        self.plan.write_text(PLAN.replace("by Luis", "by Luis, due Friday"))
+        self.desk._catch_up()
+        return self.desk.look(note)
+
+    def test_a_note_written_from_the_news_in_the_job_waits_when_that_changes(self):
+        self.assertIn("on hold", self._note(lambda news, now: {"uses": [news]}).state)
+
+    def test_so_does_one_that_lists_nothing(self):
+        self.assertIn("on hold", self._note(lambda news, now: {}).state)
+
+    def test_a_note_that_lists_the_agenda_waits_for_what_that_rests_on(self):
+        self.first()
+        (self.files / "room.txt").write_text("Room 4.")
+
+        def write(job):
+            return [("draft", {"text": "Dear Dana, Mei has the slide.",
+                               "uses": [int(re.search(r"agenda now, #(\d+)", job)[1])]})]
+
+        self.check(write, "Done.")
+        note = [n for n in self.desk._drafts if "Dana" in self.desk.look(n).text][0]
+        self.check()                         # nothing is different, so the agenda and the note stand
+        self.assertEqual("current", self.desk.look(note).state)
+        self.plan.write_text(PLAN.replace("by Mei", "by Dara"))
+        self.desk._catch_up()
+        self.assertIn("on hold", self.desk.look(note).state)
+        self.check(READ, agenda("- Slide: promised by Dara", "Dara"), "Done.")
+        self.assertIn("on hold", self.desk.look(note).state)
+
+    def test_a_check_that_goes_on_still_knows_what_the_job_shows(self):
+        self.first()
+        self.plan.write_text(PLAN.replace("by Mei", "by Dara"))
+        def breaks_off(_):
+            raise ConnectionError("gone")
+        self.check(READ, breaks_off)
+        self.check([("draft", {"text": "Dear Dana, Dara has the slide."})], "Done.")
+        note = [n for n in self.desk._drafts if "Dana" in self.desk.look(n).text][0]
+        self.plan.write_text(PLAN.replace("by Mei", "by Noor"))
+        self.desk._catch_up()
+        self.assertIn("on hold", self.desk.look(note).state)
+
+    def test_a_draft_that_begins_like_the_agenda_is_not_taken_for_it(self):
+        self.first()
+        number = self.meeting.number()
+        model = Scripted([("draft", {"text": self.meeting.state["title"] + "\nDear Dana, join us."})], "Done.")
+        self.assertEqual((), self.desk.work("Invite Dana.", model).drafts)
+        self.assertIn("heading of the agenda", model.results[0])
+        self.assertEqual(number, self.meeting.number())
+
+    def test_drafts_only_counts_the_agendas_that_were_replaced(self):
+        self.first()
+        self.plan.write_text(PLAN.replace("by Mei", "by Dara"))
+        self.check(READ, agenda("- Slide: promised by Dara", "Dara"), "Done.")
+        shown = listing(self.desk.drafts())
+        self.assertNotIn("promised by Mei", shown)
+        self.assertIn("promised by Dara", shown)
+        self.assertIn("Not shown: 1 earlier version ", shown)
 
     def test_only_the_check_can_write_the_agenda(self):
         self.first()
@@ -303,7 +374,7 @@ class Trouble(MeetingCase):
         self.first()
         self.plan.write_text(PLAN + "- Tea by Omar\n")
         report = self.check(Reply("", (), "stopped: refusal", 10, ""))
-        self.assertIn("not in the agenda:\nplan.md: changed\n| - Tea by Omar", report.text)
+        self.assertRegex(report.text, "not in the agenda:\nplan.md: changed\n#[0-9]+\n[|] - Tea by Omar")
         self.assertIn("NOT EVERYTHING IS IN HERE", self.page.read_text())
         self.check()
         self.assertFalse(self.asked())

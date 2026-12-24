@@ -166,6 +166,11 @@ from the memory each time ([page.py](leanagent/page.py)), and `leanagent desk pa
 when it is replaced or withdrawn. Entries with a label are never on it. What it does and does
 not do is measured by `python -m experiments.page_of_open_items`, free, with made-up data.
 
+What a job shows by itself has numbers: the items on the page, and in a check of the meeting the agenda and the
+changed parts of files. The assistant is told to list the ones it relies on. A draft that lists nothing at all rests
+on everything the job showed. **Known gap:** if a draft lists other things and leaves out one of these, nothing
+warns you when that one changes, unless it is a page item whose person the draft names.
+
 ## Swap a part
 
 - **Model:** a class of about thirty lines in [models.py](leanagent/models.py). Claude and OpenAI are there.
@@ -190,7 +195,8 @@ not do is measured by `python -m experiments.page_of_open_items`, free, with mad
   `drafts` show what you had saved, what would replace it and what you had told it. Until you run
   `leanagent desk answer NUMBER yes` (or `no`), approving a draft that depends on the answer shows you the
   question first. You can still approve it as it is, with the code it prints. This
-  relies on the assistant trying to replace your entry. If it only mentions the change in its reply or in a
+  relies on the assistant trying to replace your entry. If there are more questions about one entry, a yes goes
+  to the newest first, and closes the others. If it only mentions the change in its reply or in a
   loose note, nothing is asked and the old draft can still be approved. A check of the meeting can ask too:
   the question is then in the message after the check. A program can't open a question, so the assistant has
   to read it itself.
