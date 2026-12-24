@@ -222,6 +222,7 @@ class Screen:
                 "ask" if look.asked else "ready")
         changes, owner = _once(look.changed), desk.memory.memory.owner()
         return {"number": number, "kind": kind, "approved": approved, "state": state,
+                "written": self._ago(self._written(owner.open(number)[0])),
                 "text": _visible(look.text), "labels": look.labels,
                 "still": [_visible(line) for line in dict.fromkeys(
                     line for c in changes for line in still_said(look.text, c))],
@@ -229,6 +230,15 @@ class Screen:
                 "asked": [_question(q, told) for q, told in desk.questions()
                           if q.number in {a.number for a in look.asked}] if look.asked else [],
                 "changes": [_change(c) for c in changes]}
+
+    def _written(self, entry):
+        return datetime.fromisoformat(entry.dated).astimezone().replace(tzinfo=None)
+
+    def _ago(self, when):
+        """The day and time, and how long ago: "by tomorrow" is only right on the day it was written."""
+        days = (self.clock().date() - when.date()).days
+        return f"{when:%A} {when.day} {when:%B, %H:%M}" + (
+            "" if days < 1 else ", yesterday" if days == 1 else f", {days} days ago")
 
     def _facts(self, desk, drafts):
         """The facts behind the drafts, as they stand now. The memory has no way to list the rest."""

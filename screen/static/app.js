@@ -74,6 +74,10 @@
   }
 
   function show(state) {
+    clearTimeout(timer);
+    // Also while nothing is going on, since a check may bring news. The demo has nobody else in it.
+    if (state.busy || !state.demo) timer = setTimeout(refresh, state.busy ? 1500 : 30000);
+    if (JSON.stringify(state) === JSON.stringify(now)) return;
     const before = document.querySelector('main').innerHTML;
     const news = !now || state.chat.length !== now.chat.length || state.busy !== now.busy;
     now = state;
@@ -86,8 +90,6 @@
     drawYours();
     if (!$('words').value) drawFacts(state.facts, ABOUT);
     if (document.querySelector('main').innerHTML !== before) moved();
-    clearTimeout(timer);
-    if (state.busy) timer = setTimeout(refresh, 1500);
   }
   const refresh = async () => {
     if (!await act('state', {}, true)) { clearTimeout(timer); timer = setTimeout(refresh, 4000); }
@@ -213,11 +215,31 @@
     if (sent) { $('sheet').close(); open('chat'); }
   }, 'main');
 
+  // Copying is the moment a draft leaves, so look again first. A page left open may not know of a change.
+  // Safari only allows a copy that starts with the tap, so the text goes along as a promise.
+  const copy = d => button('Copy the text', async () => {
+    let why = 'This browser did not allow the copy.';
+    const text = act('state').then(got => {
+      const newest = got?.drafts.find(o => o.number === d.number);
+      if (newest?.approved && newest.kind === 'ready') return new Blob([newest.text], {type: 'text/plain'});
+      why = got ? 'Not copied. This draft no longer stands as you approved it.' : 'Not copied. LeanAgent could not check it.';
+      throw new Error(why);
+    });
+    text.catch(() => {});
+    try {
+      await navigator.clipboard.write([new ClipboardItem({'text/plain': text})]);
+      why = 'Copied.';
+    } catch { await text.catch(() => {}); }
+    toast(why);
+  });
+
+  const written = d => h('p', {className: 'dim written'}, `Written ${d.written}`);
+
   function drawDraft(d) {
     const past = d.kind === 'old', waiting = !past && !d.approved;
     return h('article', {id: 'draft-' + d.number, className: 'draft ' + (d.approved && d.kind === 'ready' ? 'done' : d.kind)},
       h('p', {}, title(d)),
-      h('div', {className: 'in'}, words(d),
+      h('div', {className: 'in'}, written(d), words(d),
         d.labels.length ? h('p', {className: 'dim'}, 'Limited to: ' + d.labels.join(', ')) : null,
         !past && changes(d),
         !past && h('div', {className: 'row'},
@@ -225,8 +247,7 @@
           waiting && d.kind !== 'hold' && button('Approve', () => approve(d), d.kind === 'ready' ? 'main' : ''),
           waiting && d.kind === 'ready' && change(d),
           waiting && button('Not needed', async () => { if (await act('drop', {number: d.number})) toast('Thrown away.'); }),
-          d.approved && d.kind === 'ready' && button('Copy the text', () => navigator.clipboard.writeText(d.text)
-            .then(() => toast('Copied.'), () => toast('This browser did not allow the copy.')))),
+          d.approved && d.kind === 'ready' && copy(d)),
         !past && d.rests_on.length ? h('details', {}, h('summary', {}, 'Facts it uses'), d.rests_on.map(fact))
           : !past && h('p', {className: 'dim none'}, 'The assistant listed no facts for this draft, so check its figures yourself.')));
   }
@@ -266,7 +287,7 @@
       $('sheet').close(); toast('Approved as it is. Nothing was sent.');
     });
     sheet('Answer this first?', h('p', {}, 'Whether this draft is right depends on your answer.'), d.asked.map(question),
-      h('h2', {}, 'The whole draft'), h('div', {className: 'sheet'}, words(d)),
+      h('h2', {}, 'The whole draft'), h('div', {className: 'sheet'}, written(d), words(d)),
       h('div', {className: 'row'}, anyway, button('Not now', () => $('sheet').close())));
   }
 

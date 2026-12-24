@@ -49,6 +49,7 @@ h2{margin-top:22px}
 .old>p:first-child{color:var(--dim)}
 .in{padding:14px}
 .text{white-space:pre-wrap}
+.written{margin-bottom:8px}
 mark{background:var(--lookbg);color:var(--look);border-radius:3px;box-shadow:0 0 0 2px var(--lookbg)}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .row button{flex:1 1 130px}

@@ -3,7 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -134,6 +134,14 @@ class ScreenTests(unittest.TestCase):
         for other in (number, agenda, self.fact("Price for Halvorsen")):
             with self.assertRaises(Refused):
                 self.screen.drop(other)
+
+    def test_a_draft_says_when_it_was_written(self):
+        self.assertEqual(self.draft("$11,500")["written"], "Monday 18 January, 09:15")
+        self.until(20, (9, 0))
+        self.assertEqual(self.draft("$11,500")["written"], "Monday 18 January, 09:15, 2 days ago")
+        self.assertEqual(self.draft("Luis, the")["written"], "Wednesday 20 January, 09:00")
+        plain = Screen(self.folder, None, clock=lambda: datetime.now() + timedelta(days=21))
+        self.assertIn(", 21 days ago", plain.state()["drafts"][0]["written"])
 
     # Facts.
 

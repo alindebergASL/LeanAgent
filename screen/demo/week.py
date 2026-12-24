@@ -33,7 +33,7 @@ class Demo(Screen):
     actions = (*Screen.actions, "next")
 
     def __init__(self, folder, files, **more):
-        self.files, self.step, self.now = files, 0, datetime(2027, 1, 18, 9, 15)
+        self.files, self.step, self.now, self.wrote = files, 0, datetime(2027, 1, 18, 9, 15), {}
         super().__init__(folder, StandIn, clock=lambda: self.now, **more)
 
     def state(self):
@@ -41,6 +41,9 @@ class Demo(Screen):
         return {**super().state(), "demo": {
             "now": f"{self.now:%A, %H:%M}", "next": left and
             f"{datetime.fromisoformat(left[0][0]):%A, %H:%M}. {left[0][1]}" or ""}}
+
+    def _written(self, entry):      # the memory dates entries by the real clock, not by this week's
+        return self.wrote.setdefault(entry.number, self.now)
 
     def next(self):
         if self._busy or self.step == len(STEPS):
