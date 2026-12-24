@@ -1,5 +1,6 @@
 """Plain Claude on the same files, to compare with: four tools for files, and nothing that watches, holds or remembers."""
 import json
+import posixpath
 from pathlib import Path
 
 INSTRUCTIONS = """You do jobs for one person, the owner. You remember nothing from one job to the next, except what is in the files.
@@ -49,11 +50,11 @@ class Plain:
         try:
             if name == "files":
                 return "\n".join(f"{n} · {when}" for n, (_, when) in self.changed(now).items())
-            file = given["name"].removeprefix("./")
+            file = posixpath.normpath(given["name"])       # one name for one file, however it is written
             if name == "read":
                 return names[file].read_text() if file in names else "There is no such file."
             path = (self.desk / file).resolve()
-            if file.startswith(("files/", "sent/")) or not path.is_relative_to(self.desk.resolve()) or path == self.desk.resolve():
+            if file.split("/")[0] in ("files", "sent") or not path.is_relative_to(self.desk.resolve()) or path == self.desk.resolve():
                 return "Not done. You can't change that."
             if name == "write":
                 path.parent.mkdir(parents=True, exist_ok=True)

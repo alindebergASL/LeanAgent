@@ -239,11 +239,13 @@ be written twice. It is safe, but it costs tokens. That is probably why 4 of the
 
 ## Plain files with one check at approval (built after the four weeks, 24 December 2026)
 
-`smallest/checked.py` on top of `smallest/plain.py`: 151 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
-same four file tools and a search. **One rule: no letter goes out while there is a file that the assistant hasn't read as it now is.** The assistant lists nothing and
+`smallest/checked.py` on top of `smallest/plain.py`: 170 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
+same four file tools and a search. **One rule: no letter goes out while there is a file that the assistant hasn't read as it now is, or if it hasn't
+looked at that letter since it read something new.** The assistant lists nothing and
 links nothing, so there is nothing for it to forget. What a change means for a letter is its own decision.
 
 - It counts its own notes and the agenda too, so a correction the owner makes there stops letters as well. It doesn't count the letters.
+- It can't write over or remove a file that changed since it last read it. So a correction the owner makes on one of its pages can't be lost unread.
 - What a job read counts once the job is finished. If it breaks off, nothing goes out until another one is.
 - A yes counts only for the exact text the owner read, `send(name, text)`. `look=...` lets the assistant read the news first when the owner says yes. If it leaves the letter alone, that yes is enough and the letter goes out.
   If it changes the letter, the owner has to read it again.
@@ -268,9 +270,11 @@ So it would have stopped all 5 letters that went out wrong, and 2 of the 7 right
 
 - **It stops everything for any change**, also one that has nothing to do with the letter. With mail coming in all day that is most of the time, and each stop costs a job. `look` takes
   the extra step from the owner, but no real model has tried it.
-- An assistant that reads the news and leaves an old letter is not caught. The careless one shows it. Sonnet didn't do that in the four weeks.
+- An assistant that reads the news and the old letter and leaves it is not caught. The careless one shows it. Sonnet didn't do that in the four weeks.
 - Every new file has to be read whole. That is fine for ten files. See below for hundreds.
-- Checked only by its builder.
+- Another thread of this project reviewed it on 24 December 2026. It found that the assistant could write over a correction by the owner without reading it, after which letters went out, and that
+  `././files/x.md` got past the check on names. Both are fixed. Looking at the letter again is also from that review. In the replay it adds no stop, but on 11 February two letters, both right,
+  had not been looked at since the last news. They were held already.
 
 ### Many files and steady mail (`python -m smallest.many`, scripted, about two minutes)
 

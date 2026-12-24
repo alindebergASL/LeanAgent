@@ -78,7 +78,7 @@ def test_a_file_that_is_gone_stops_it_until_the_list_was_seen(desk):
     (desk.top / "files/plan.md").unlink()
     job(desk)
     assert desk.unread() == ["files/plan.md"]
-    job(desk, [("files", {})])
+    job(desk, [("files", {}), ("read", {"name": "letters/a.txt"})])
     desk.send("a.txt", READ)
 
 
@@ -89,7 +89,7 @@ def test_its_own_notes_do_not_stop_it_however_they_are_named_or_written(desk):
 
 def test_one_yes_is_enough_when_the_assistant_leaves_the_letter_alone(desk):
     (desk.top / "files/lunch.txt").write_text("Soup on Friday.")
-    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"})]))
+    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"}), ("read", {"name": "letters/a.txt"})]))
     assert (desk.desk / "sent/1-a.txt").exists()
 
 
@@ -113,10 +113,41 @@ def test_a_look_that_reads_nothing_does_not_help(desk):
         desk.send("a.txt", READ, look=lambda words: job(desk))
 
 
-def test_known_gap_it_read_the_news_and_left_an_old_letter(desk):
+def test_a_letter_it_did_not_look_at_after_the_news_waits(desk):
     plan(desk, "Set-up from 15:00.")
     job(desk, [("read", {"name": "files/plan.md"})])
+    for d in (desk, Checked(desk.top)):
+        with pytest.raises(Stopped, match="letters/a.txt"):
+            d.send("a.txt", READ)
+    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "letters/a.txt"})]))
+
+
+def test_known_gap_it_read_the_news_and_the_old_letter_and_left_it(desk):
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [("read", {"name": "files/plan.md"}), ("read", {"name": "letters/a.txt"})])
     desk.send("a.txt", READ)      # what a change means is the assistant's to see
+
+
+@pytest.mark.parametrize("does", [("write", {"name": "agenda.md", "text": "Tidied."}), ("write", {"name": "./x/../agenda.md", "text": "Tidied."}),
+                                  ("remove", {"name": "agenda.md"})])
+@pytest.mark.parametrize("during", [False, True])
+def test_a_correction_by_the_owner_is_never_written_over_unread(desk, does, during):
+    page = desk.desk / "agenda.md"
+    job(desk, [("write", {"name": "agenda.md", "text": "Set-up 13:00."})])
+
+    def owner(_=None):
+        page.write_text("Tobias: it is 15:00 now.")
+        return [does]
+    job(desk, [("read", {"name": "agenda.md"})], owner) if during else (owner(), job(desk, [does]))
+    assert page.read_text() == "Tobias: it is 15:00 now."
+    with pytest.raises(Stopped, match="agenda.md"):
+        desk.send("a.txt", READ)
+
+
+def test_the_same_for_a_letter_the_owner_changed(desk):
+    (desk.desk / "letters/a.txt").write_text("Mine.")
+    job(desk, [LETTER])
+    assert (desk.desk / "letters/a.txt").read_text() == "Mine."
 
 
 @pytest.mark.parametrize("careless, marks, wrong", [(False, 21, 0), (True, 17, 3)])

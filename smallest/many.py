@@ -45,7 +45,7 @@ class Office:
         """Read what is marked, put right the letters it changes. With `minute`, mail goes on arriving while it works."""
         def read(results):
             marked = [x.partition(" · ")[0] for x in results[0].split("\n") if x.endswith(UNREAD)]
-            return [("read", {"name": n}) for n in marked] or "Nothing new."
+            return [("read", {"name": n}) for n in [*marked, *(f"letters/{k}.txt" for k in range(LETTERS) if (self.desk.desk / f"letters/{k}.txt").exists())]] or "Nothing new."
 
         def put_right(results):
             self.read += sum(map(len, results))

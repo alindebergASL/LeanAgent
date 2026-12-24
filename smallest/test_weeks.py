@@ -50,7 +50,7 @@ def test_plain_claude_stays_in_its_own_folder(tmp_path):
     (tmp_path / "files").mkdir()
     (tmp_path / "files/plan.md").write_text("Theirs.")
     p, now = plain.Plain(tmp_path), weeks.at("0201T09:15")
-    for name in ("files/plan.md", "../files/plan.md", "/etc/x", "notes/../../times.json", "sent/a.txt", ""):
+    for name in ("files/plan.md", "../files/plan.md", "/etc/x", "notes/../../times.json", "sent/a.txt", "", "././files/x.md", "a/../files/x.md", ".//sent/x"):
         assert p.call("write", {"name": name, "text": "Mine."}, now).startswith("Not done")
         assert p.call("remove", {"name": name}, now).startswith("Not done")
     assert p.call("write", {"name": "letters/a.txt", "text": "Hi"}, now) == "Written."
