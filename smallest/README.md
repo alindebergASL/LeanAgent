@@ -98,7 +98,8 @@ no such page and no files, so the two are not quite alike.
 | 5 or 6 of 8 | Mend the instructions once and run only the missed jobs again |
 | 4 or fewer | Pages can't be left to the model like this. Keep the normal version |
 
-If more than one old draft of the 8 made wrong could still go out, the first row does not count. The normal version left 0.
+If more than one old draft of the 8 made wrong could still go out, the first row does not count. The normal version left one, the clinic's,
+and told the owner not to send it.
 
 Cost: two workers with six jobs each, about 250,000 plan tokens, going by about 122,000 a worker in the large memory test. No API charges
 and no paid reader: the program counts, and the drafts are in the result for anyone to read. Rehearsed through the bridge. **Not started.**
