@@ -33,7 +33,16 @@ class Provider(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
+        self.answers = answers
         return f"http://127.0.0.1:{server.server_port}"
+
+    def goes_on_the_same(self, model, reply, results, answer):
+        """A conversation put back from the record sends exactly what the first one sent second."""
+        self.answers.append(answer)
+        again = model.start("Rules", TOOLS)
+        self.assertEqual(again.recall("Look", json.loads(json.dumps(reply.raw))), reply)
+        self.assertEqual(again.answer(json.loads(json.dumps(results))).text, "Found it.")
+        self.assertEqual(self.seen[-1], self.seen[1])
 
     @unittest.skipUnless(importlib.util.find_spec("anthropic"), "needs the anthropic package")
     def test_claude(self):
@@ -59,7 +68,9 @@ class Provider(unittest.TestCase):
         self.assertEqual(talk.answer([("t1", "#1 plan")]).text, "Found it.")
         self.assertEqual(talk.say("More").stopped, "stopped: max_tokens")
 
-        first, second, _ = self.seen
+        self.goes_on_the_same(Claude("test", "low", client), reply, [("t1", "#1 plan")],
+                              message("end_turn", {"type": "text", "text": "Found it."}))
+        first, second, *_ = self.seen
         self.assertEqual((first["system"], first["tools"], first["output_config"]),
                          ("Rules", TOOLS, {"effort": "low"}))
         self.assertEqual(second["messages"][0], first["messages"][0])
@@ -103,6 +114,8 @@ class Provider(unittest.TestCase):
         self.assertEqual(talk.say("More").stopped, "stopped: max_output_tokens")
         self.assertEqual(talk.say("More").stopped, "stopped: refusal")
 
+        self.goes_on_the_same(OpenAI("test", "low", client), reply, [("c1", "#1 plan"), ("c2", "Not done.")],
+                              response(said({"type": "output_text", "text": "Found it.", "annotations": []})))
         first, second, *_ = self.seen
         self.assertEqual((first["instructions"], first["store"], first["reasoning"]),
                          ("Rules", False, {"effort": "low"}))

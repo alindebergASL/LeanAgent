@@ -1,14 +1,18 @@
 """The owner's side: one folder with the rules, the memory, a record of each job, and the
 drafts the owner approved. The assistant has no tool that reaches any of it directly."""
+import fcntl
 import hashlib
 import json
+import os
 import re
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from .files import WHO as FILES, Files, Folder
 from .loop import MARK, work
+from .meeting import Meeting
 from .memories import MEMORIES, Look, existing
 
 
@@ -97,38 +101,114 @@ class Desk:
         self.memory = (kind := existing(folder))(self.folder / kind.file)
         self._drafts = Drafts(self.folder / "drafts.txt")
         self._reviewed = Lists(self.folder / "reviewed.jsonl")
+        setting = self.folder / "files.txt"
+        self.files = Files(Folder(setting.read_text(encoding="utf-8")),
+                           self.memory.memory) if setting.exists() else None
+        self.meeting = Meeting(self)
 
     @classmethod
-    def init(cls, folder, memory="agent"):
+    def init(cls, folder, memory="agent", files=None):
+        """`files` is a folder the assistant may read. It never writes there."""
         folder = Path(folder)
+        if files is not None:
+            files = Path(files).resolve(strict=True)
+            if not files.is_dir():
+                raise ValueError(f"{files} is not a folder.")
+            if memory != "agent":
+                raise ValueError("Files need Agent Memory, which notices when one changes.")
+            if files.is_relative_to(folder.resolve()) or folder.resolve().is_relative_to(files):
+                raise ValueError("The files and the desk have to be apart, or the assistant could"
+                                 " read your rules and records as files.")
         folder.mkdir(mode=0o700, parents=True)   # refuses a folder that is already there
         for name in ("jobs", "approved"):
             (folder / name).mkdir()
         (folder / "rules.txt").touch()
         (folder / "drafts.txt").touch()
         kind = MEMORIES[memory]
-        kind(folder / kind.file, create=True).close()
+        made = kind(folder / kind.file, create=True)
+        if files is not None:
+            made.memory.owner().allow(FILES)
+            (folder / "files.txt").write_text(str(files), encoding="utf-8")
+        made.close()
         return cls(folder)
 
     def close(self):
         self.memory.close()
 
-    def work(self, job, model, today=None, **limits):
+    @staticmethod
+    def new_name():
+        return f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}"
+
+    def work(self, job, model, today=None, name=None, **limits):
         """Have the model do one job. Without a rules file it does not start."""
         self._catch_up()
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
-        name = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S-%f}"
+        name = name or self.new_name()
         with self._record(name) as record:
-            return work(job, model, self.memory.session(name), self._drafts, rules,
-                        today or date.today().isoformat(), record, **limits)
+            session = self.memory.session(name)
+            return work(job, model, session, self._drafts, rules, today or date.today().isoformat(), record,
+                        files=self.files, keeper=self.meeting.keeper(name, session), **limits)
+
+    def ended(self, name):
+        """How a job ended. None if it has not, or if it never began."""
+        path = self.folder / "jobs" / f"{name}.jsonl"
+        if not path.exists():
+            return None
+        with open(path, "rb") as f:
+            events, _ = _events(f)
+        return events[-1].get("ended") if events else None
+
+    def unfinished(self):
+        """The jobs that stopped partway: (name, the job, why it stopped)."""
+        for path in sorted((self.folder / "jobs").glob("*.jsonl")):
+            with open(path, "rb") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue         # still at work
+                events, _ = _events(f)
+            why = events[-1].get("ended", "broke off") if events else "done"
+            if why != "done" and not why.startswith("stopped: "):
+                yield path.stem, events[0]["job"], why
+
+    def resume(self, name, model, today=None, **limits):
+        """Go on with a job that stopped partway, from its record, by today's rules."""
+        if name not in [n for n, *_ in self.unfinished()]:
+            raise Refused(f"{name} is not a job that stopped partway. It is finished, still at work,"
+                          " or not there.")
+        self._catch_up()
+        rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
+        with self._record(name, again=True) as record:
+            start, past = record.events[0], []
+            if start["model"] != model.name:
+                raise Refused(f"This job was begun with {start['model']}. Go on with that.")
+            for event in record.events:
+                if event["event"] == "reply":
+                    past.append((event["raw"], event["tokens"], None))
+                if event["event"] == "results":
+                    past[-1] = (*past[-1][:2], event["results"])
+            session = self.memory.session(name)
+            return work(start["job"], model, session, self._drafts, rules, today or date.today().isoformat(),
+                        record, files=self.files, past=past, page=start.get("page", ""),
+                        keeper=self.meeting.keeper(name, session), **limits)
 
     @contextmanager
-    def _record(self, name):
-        with open(self.folder / "jobs" / f"{name}.jsonl", "x", encoding="utf-8") as f:
+    def _record(self, name, again=False):
+        with open(self.folder / "jobs" / f"{name}.jsonl", "rb+" if again else "xb") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # let go if the program dies
+            except BlockingIOError:
+                raise Refused("That job is still at work.") from None
+
             def record(event, **what):
                 at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                f.write(json.dumps({"event": event, "at": at, **what}) + "\n")
+                f.write((json.dumps({"event": event, "at": at, **what}) + "\n").encode())
                 f.flush()
+                os.fsync(f.fileno())     # the record has to be ahead of the memory
+            if again:
+                record.events, whole = _events(f)
+                f.seek(whole)
+                f.truncate()             # a line that was cut short never happened
             try:
                 yield record
             except BaseException as error:
@@ -137,9 +217,12 @@ class Desk:
 
     def _catch_up(self):
         self._drafts.catch_up(self.memory.marked(MARK))
+        if self.files:
+            self.files.refresh()
 
     def drafts(self):
         """Every draft, oldest first: (number, a Look at it)."""
+        self.meeting.fold()
         self._catch_up()
         for number in self._drafts:
             try:
@@ -151,6 +234,22 @@ class Desk:
                 look = replace(look, state=f"approved; now {look.state}", unlisted=tuple(
                     c for c in look.unlisted if c.shown not in seen))
             yield number, look
+
+    def replace(self, number, text):
+        """Save the owner's version of a draft. It rests on what the draft rested on, no less."""
+        uses = [n for n in self.memory.look(number).rests_on if n not in self._drafts
+                and not self.memory.look(n).state.startswith("withdraw")]
+        new, answer = self.memory.session(self.new_name()).draft(MARK + text, number, uses)
+        if new is None:
+            raise Refused(f"Your version was not saved. {answer}")
+        self._drafts.add(new)
+        return new
+
+    def settle(self, number, what):
+        """For the owner: take an item off the page of open items, and say what became of it."""
+        if number not in [item.number for item in self.memory.items()]:
+            raise Refused(f"#{number} is not on the page of open items.")
+        return self.memory.memory.owner().add(what, [number]).number
 
     def look(self, number):
         """A Look at one draft, with the changes that the draft itself shows it has missed first."""
@@ -169,6 +268,7 @@ class Desk:
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
+        self.meeting.fold()
         self._catch_up()
         if number not in self._drafts:
             raise Refused(f"There is no draft #{number}.")
@@ -180,6 +280,8 @@ class Desk:
             with self.memory.release(number, look) as text:
                 if look.unlisted and reviewed != (code := _code(number, look.unlisted)):
                     raise ReviewFirst(number, look, code)
+                if self.files and not self.files.unchanged():
+                    raise PermissionError("One of your files changed just now. Look at the draft again.")
                 if look.unlisted:
                     self._reviewed.add(number, [c.shown for c in look.unlisted])
                 part = path.with_suffix(".part")   # so half a draft never looks approved
@@ -188,6 +290,13 @@ class Desk:
         except (LookupError, PermissionError) as error:
             raise Refused(f"Not approved. {error}") from error
         return path
+
+
+def _events(f):
+    """The events in a job's record, and how many bytes of it are whole lines."""
+    whole = f.read()
+    whole = whole[:whole.rfind(b"\n") + 1]
+    return [json.loads(line) for line in whole.splitlines()], len(whole)
 
 
 def _code(number, changes):

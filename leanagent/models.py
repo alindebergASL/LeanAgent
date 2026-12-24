@@ -2,7 +2,8 @@
 
 A model has a `name` and `start(system, tools)`, which returns a conversation. A conversation
 has `say(text)` and `answer([(call id, result), ...])`, and both return a Reply. It keeps its
-own history in the provider's format and only ever adds to it.
+own history in the provider's format and only ever adds to it. `recall(new, raw)` puts back what
+was said or answered before and the raw reply to it, without asking anyone, and returns that Reply.
 """
 from dataclasses import dataclass
 import json
@@ -51,12 +52,21 @@ class _ClaudeConversation:
         return self._send(text)
 
     def answer(self, results):
-        return self._send([{"type": "tool_result", "tool_use_id": i, "content": text}
-                           for i, text in results])
+        return self._send(self._results(results))
+
+    def recall(self, new, raw):
+        from anthropic.types import Message
+        self.messages.append({"role": "user", "content": new if isinstance(new, str) else self._results(new)})
+        return self._heard(Message.construct(**raw))
+
+    def _results(self, results):
+        return [{"type": "tool_result", "tool_use_id": i, "content": text} for i, text in results]
 
     def _send(self, content):
         self.messages.append({"role": "user", "content": content})
-        r = self.client.messages.create(**self.request, messages=self.messages)
+        return self._heard(self.client.messages.create(**self.request, messages=self.messages))
+
+    def _heard(self, r):
         self.messages.append({"role": "assistant", "content": r.content})
         u = r.usage
         return Reply(
@@ -67,7 +77,7 @@ class _ClaudeConversation:
             stopped="" if r.stop_reason in ("end_turn", "tool_use") else f"stopped: {r.stop_reason}",
             tokens=(u.input_tokens + u.output_tokens + (u.cache_read_input_tokens or 0)
                     + (u.cache_creation_input_tokens or 0)),
-            raw=r.model_dump(mode="json"))
+            raw=r.model_dump(mode="json", exclude_unset=True))
 
 
 class OpenAI:
@@ -95,15 +105,26 @@ class _OpenAIConversation:
         self.client, self.request, self.items = client, request, []
 
     def say(self, text):
-        return self._send([{"role": "user", "content": text}])
+        return self._send(self._items(text))
 
     def answer(self, results):
-        return self._send([{"type": "function_call_output", "call_id": i, "output": text}
-                           for i, text in results])
+        return self._send(self._items(results))
+
+    def recall(self, new, raw):
+        from openai.types.responses import Response
+        self.items += self._items(new)
+        return self._heard(Response.construct(**raw))
+
+    def _items(self, new):
+        if isinstance(new, str):
+            return [{"role": "user", "content": new}]
+        return [{"type": "function_call_output", "call_id": i, "output": text} for i, text in new]
 
     def _send(self, items):
         self.items += items
-        r = self.client.responses.create(**self.request, input=self.items)
+        return self._heard(self.client.responses.create(**self.request, input=self.items))
+
+    def _heard(self, r):
         self.items += r.output
         refused = any(part.type == "refusal" for item in r.output if item.type == "message"
                       for part in item.content)
@@ -115,7 +136,7 @@ class _OpenAIConversation:
             stopped="stopped: refusal" if refused else
                     "" if r.status == "completed" else f"stopped: {why}",
             tokens=r.usage.total_tokens if r.usage else 0,
-            raw=r.model_dump(mode="json"))
+            raw=r.model_dump(mode="json", exclude_unset=True))
 
 
 def _parse(text):
