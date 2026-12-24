@@ -191,7 +191,9 @@ not do is measured by `python -m experiments.page_of_open_items`, free, with mad
   `leanagent desk answer NUMBER yes` (or `no`), approving a draft that depends on the answer shows you the
   question first. You can still approve it as it is, with the code it prints. This
   relies on the assistant trying to replace your entry. If it only mentions the change in its reply or in a
-  loose note, nothing is asked and the old draft can still be approved.
+  loose note, nothing is asked and the old draft can still be approved. A check of the meeting can ask too:
+  the question is then in the message after the check. A program can't open a question, so the assistant has
+  to read it itself.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
   opens the change and then, in a later reply, saves the draft as replacing the held one. If it gives a
   list, the change must be on it. The same words without that stay on hold.
