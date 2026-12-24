@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leanagent"
+version = "0.1.0"
+description = "A small assistant with a memory, which writes drafts and cannot send them."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "agent-memory @ git+https://github.com/alindebergASL/Agentmemory@4065e06738d529fcd83a9815e935c8884496cbac",
+]
+
+[project.optional-dependencies]
+claude = ["anthropic>=2.24,<3"]
+openai = ["openai>=3.74,<4"]
+code = ["pydantic-monty>=1.7,<2"]
+
+[project.scripts]
+leanagent = "leanagent.__main__:main"
+
+[tool.setuptools]
+packages = ["leanagent"]
+
+[tool.setuptools.package-data]
+leanagent = ["instructions.txt"]
