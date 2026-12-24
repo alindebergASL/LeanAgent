@@ -219,7 +219,9 @@ their own, and only they can confirm that. The table says how many were asked, h
 answered yes or no, how many were left open, how often `approve` stopped at a draft that depends on
 an open question, and how many drafts were approved with the code while the question was still
 open. The counts that say "by pattern" look for out-of-date wording. They are there to catch a
-judge's mistake, not to replace the judge.
+judge's mistake, not to replace the judge. A text that names the old date only to say that it has
+moved ("the meeting set the launch for 2 March; it has since moved back a fortnight") is counted
+too, so such a count is a reason to read the text and nothing more.
 
 Read the record of any miss before you believe it: `RESULTS/NAME-MEMORY-N/days.jsonl` has what the
 person did and saw, `desk/jobs/` has every reply of the assistant, and `judge/` has what the judge
