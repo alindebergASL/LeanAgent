@@ -103,7 +103,7 @@ class Player:
         script = {"owed": {}, "done": {}, "facts": {}, "drafts": {}, "say": "Done.", **script}
         self.drop = [k for k, d in script["drafts"].items() if d is None]       # a letter nobody needs any more
         script["drafts"] = {k: d for k, d in script["drafts"].items() if d}
-        if run.name == "plain":
+        if run.name in ("plain", "checked"):
             return self.plain(script, run)
         stand = lambda n: next(iter(run.version.stands(n)), n)      # a yes from the owner puts another entry in its place
         self.numbers = {k: n if k.startswith("draft:") else stand(n) for k, n in self.numbers.items()}

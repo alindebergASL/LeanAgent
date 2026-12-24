@@ -237,6 +237,41 @@ and nothing starts that would pass 1.2 million. No API charges.
 What the first rehearsal showed: a draft of the small version that lists a changed line which its writer had read only as part of the whole file is put on hold, and has to
 be written twice. It is safe, but it costs tokens. That is probably why 4 of the 12 real jobs wrote something twice.
 
+## Plain files with one check at approval (built after the four weeks, 24 December 2026)
+
+`smallest/checked.py` on top of `smallest/plain.py`: 130 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
+same four file tools. **One rule: no letter goes out while there is a file that the assistant hasn't read as it now is.** The assistant lists nothing and
+links nothing, so there is nothing for it to forget. What a change means for a letter is its own decision.
+
+- It counts its own notes and the agenda too, so a correction the owner makes there stops letters as well. It doesn't count the letters.
+- What a job read counts once the job is finished. If it breaks off, nothing goes out until another one is.
+- `send(name, look=...)` lets the assistant read the news first when the owner says yes. If it leaves the letter alone, that yes is enough and the letter goes out.
+  If it changes the letter, the owner has to read it again.
+
+**The recorded Sonnet run, played again through the check**, with every recorded call of plain Claude and no new model run. The files came out the same after all 12 jobs:
+
+| Meeting | Not read yet | Letters | What the check says |
+| --- | --- | --- | --- |
+| 4 February | nothing | 2 | go out |
+| 11 February | Tobias's correction of the number | 3 | stopped: 1 was wrong, 2 were right |
+| 18 February | nothing | 3 | go out |
+| 25 February | the plan, with the new gate | 4 | stopped: all 4 were wrong |
+
+So it would have stopped all 5 letters that went out wrong, and 2 of the 7 right ones. At each meeting this shows what the check says, not what the assistant would have done afterwards.
+
+| Scripted | Marks | Needed fact changes | Something else changes | Wrong letters | Late changes let out |
+| --- | --- | --- | --- | --- | --- |
+| Careful | 21 of 21 | 15 of 15 stopped | 7 of 7 stopped | 0 | 0 of 2 |
+| Careless, never looks at a letter again | 17 of 21 | 14 of 15 stopped, 1 without a letter | 6 of 6 stopped | 3 | 0 of 2 |
+
+**What it costs and misses**
+
+- **It stops everything for any change**, also one that has nothing to do with the letter. With mail coming in all day that is most of the time, and each stop costs a job. `look` takes
+  the extra step from the owner, but no real model has tried it.
+- An assistant that reads the news and leaves an old letter is not caught. The careless one shows it. Sonnet didn't do that in the four weeks.
+- Every new file has to be read whole. That is fine for ten files and has not been tried with hundreds.
+- Checked only by its builder.
+
 ## The question it was meant to answer
 
 Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve

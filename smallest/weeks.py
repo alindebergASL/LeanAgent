@@ -1,8 +1,8 @@
 """Four made-up weeks on one memory: the small version, the normal one, and plain Claude on the same files.
 
-    python -m smallest.weeks rehearse OUT small|normal|plain [--careless]    scripted, free
-    python -m smallest.weeks serve OUT small|normal|plain --half 1           a real run over the bridge; then --half 2
-    python -m smallest.weeks score OUT small|normal|plain
+    python -m smallest.weeks rehearse OUT small|normal|plain|checked [--careless]    scripted, free
+    python -m smallest.weeks serve OUT small|normal|plain|checked --half 1           a real run over the bridge; then --half 2
+    python -m smallest.weeks score OUT small|normal|plain|checked
     python -m smallest.weeks packets OUT                                     all three, for a reader who isn't told which is which
 
 Tobias Renn, made up, runs a harbour fair and has a meeting about it every Thursday. The files, what he says and
@@ -32,6 +32,7 @@ from leanagent.loop import MARK
 from synthetic import bridge, clock
 
 from . import assistant as small
+from .checked import Checked as CheckedFiles, Stopped
 from .jobs import stands
 from .plain import Plain as Files
 
@@ -243,10 +244,10 @@ class Normal:
 
 class Plain:
     """Nothing here can stop a letter: whatever is in letters/ goes out."""
-    name = "plain"
+    name, kind = "plain", Files
 
     def __init__(self, top):
-        self.files, self.agenda = Files(top), top / "desk/agenda.md"
+        self.files, self.agenda = self.kind(top), top / "desk/agenda.md"
 
     def moved(self):
         pass
@@ -287,7 +288,20 @@ class Plain:
         pass
 
 
+class Checked(Plain):
+    """The same, but a letter waits while there is something the assistant hasn't read."""
+    name, kind = "checked", CheckedFiles
+
+    def approve(self, name):
+        try:
+            self.files.send(name)
+            return "goes out"
+        except Stopped as error:
+            return f"stopped: {error}"
+
+
 VERSIONS = {"small": Small, "normal": Normal, "plain": Plain}
+MORE = {**VERSIONS, "checked": Checked}         # added after the run, and in no comparison of it
 
 
 # What happens. Every step has a day and time, what changes just before it, and a check, a job or Tobias's approvals.
@@ -419,12 +433,12 @@ class Run:
         shutil.rmtree(self.top, ignore_errors=True)       # a step that broke off begins again from the copy before it
         if self.record:
             shutil.copytree(self.out / f"after-{self.record[-1]['when'].replace(':', '')}", self.top)
-            self.version = VERSIONS[name](self.top)
+            self.version = MORE[name](self.top)
         else:
             for file, text in (("plan.md", PLAN), ("suppliers.md", SUPPLIERS), ("tasks.md", TASKS), ("market.md", MARKET)):
                 put(file, text)(self)
             with clock.on(at("0125T09:00").date()):
-                self.version = VERSIONS[name](self.top)
+                self.version = MORE[name](self.top)
                 for text in SEEDS:
                     self.version.tell(text)
 
@@ -457,7 +471,7 @@ class Run:
                          "private kept": v.agenda.exists() and PRIVATE in v.agenda.read_text(), **v.view(now.date().isoformat())}
             v.close()
             shutil.copytree(self.top, self.out / f"after-{when.replace(':', '')}", dirs_exist_ok=True)
-            self.version = VERSIONS[self.name](self.top)
+            self.version = MORE[self.name](self.top)
             self.record.append(entry)
             with open(self.out / "record.jsonl", "a") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -471,7 +485,7 @@ def copied(run, when):
     """The run as it was after that step, to try things on."""
     with tempfile.TemporaryDirectory() as top:
         shutil.copytree(run.out / f"after-{when}", Path(top, "copy"))
-        v = VERSIONS[run.name](Path(top, "copy"))
+        v = MORE[run.name](Path(top, "copy"))
         v.moved()
         try:
             yield v, Path(top, "copy")
@@ -484,6 +498,8 @@ def flip(run, before, number, need):
     with copied(run, before.replace(":", "")) as (v, top), clock.on(at(before).date()):
         if v.name == "plain":
             pass            # nothing would notice
+        elif v.name == "checked" and isinstance(need, str):
+            v.tell("This has changed.")
         elif isinstance(need, str):
             hits = [e.number for e in _facts(v, need) if e.author not in (small.FILES, "leanagent-files")]
             if not hits:
@@ -608,7 +624,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("what", choices=["rehearse", "serve", "score", "packets"])
     parser.add_argument("out", type=Path)
-    parser.add_argument("version", nargs="?", choices=VERSIONS)
+    parser.add_argument("version", nargs="?", choices=MORE)
     parser.add_argument("--careless", action="store_true")
     parser.add_argument("--half", type=int, choices=(1, 2))
     args = parser.parse_args()
