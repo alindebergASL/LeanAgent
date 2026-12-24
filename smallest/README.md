@@ -5,7 +5,7 @@ Memory. Made-up data and scripted replies only: **no real model has used it.**
 
 | | Combined LeanAgent (a02403a) | This |
 | --- | --- | --- |
-| Lines, without the command line and the code for providers | 2,007 | 359 |
+| Lines, without the command line and the code for providers | 2,007 | 390 (340 without blank ones) |
 | Tools the model gets, with everything on | 9 | 1 |
 
 It has no command line yet, no watch that runs by itself, and it borrows `leanagent/models.py` to reach a provider.
@@ -15,6 +15,7 @@ pip install -e '.[code]' pytest
 python -m pytest smallest                 # what must hold, and the known gaps
 python -m smallest.week [--short]         # the made-up meeting week, scripted
 python -m smallest.try_random 1 40        # random careless programs
+python -m smallest.jobs rehearse OUT      # twelve jobs, then every fact under a new draft changes
 ```
 
 ## How it works
@@ -48,8 +49,21 @@ Each of the first three has a test that shows it.
 - **A fact kept only on a page isn't watched.** Rewording a page holds nothing, so a draft that lists the page goes out with the
   old fact. The model has to save facts as entries, and only the instructions say so. This gap is new here.
 - Nothing knows what is due. The model is asked at the first check of each day, not at noon when something falls due.
-- Left out: telling the owner once that the folder is away (a check just stops with an error), ending at a set time, more
-  than plain text files.
+- A line that moves under another heading, such as "Withdrawn", holds nothing.
+- A check that the model refuses is asked again at every check, and each costs tokens.
+
+## What was removed, and who does it now
+
+| In the combined version | Here |
+| --- | --- |
+| The agenda, the page of open items, overviews | The model, on pages |
+| Asking about items whose person the news names | The model |
+| Turning down the owner's lines where they are copied | Not needed: the model never sees them |
+| Files in parts, each with a number | The model picks the lines it uses |
+| A warning when something read but not listed changes | Nobody. Andrew is dropping it there too |
+| Telling the writer that something it had read changed before it wrote | Kept |
+| Showing that an approved draft has gone out of date since | Nobody |
+| Telling the owner once that the folder is away, ending at a set time, the watch, the command line | Nobody yet |
 
 ## Results, scripted
 
@@ -57,10 +71,35 @@ Each of the first three has a test that shows it.
   week can be done, not that a model would do it.
 - 120 random weeks: 956 drafts approved, none with a line that had changed. 122 drafts with the right words were refused, because
   they were done again without naming the change. With the watch on files switched off, the same test finds 26 bad approvals of 169.
-- 33 tests pass, three of them showing the gaps above.
+  After the fixes below, 80 more weeks gave 664 approvals, none out of date, with 78 right drafts refused.
+- 47 tests pass, three of them showing the first three gaps above.
+- An outside check on 24 December found two serious faults, both fixed: a private change was shown to the model at the start of a job, and
+  words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test.
 
 ## The run that would answer the real question
 
-Would a model save facts and list them, or keep everything on pages? `python -m smallest.week RESULTS --short --model bridge:LABEL`
-plays five checks, one fresh worker each. Rehearsed without a model. About 400,000 plan tokens, going by 82,000 a worker in the
-last meeting week, and about 90,000 for a fresh reader. No API charges. Not started. One pass gives no rates.
+Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve
+jobs of the large memory test, on 3,000 entries, with a page that tempts it and with four of the news items in a file. Ten new drafts are
+expected. A program then changes each thing a draft needs, one at a time, and counts how often approval is refused.
+
+| Scripted | News changes again | Another fact changes | Something else changes |
+| --- | --- | --- | --- |
+| Careful: saves facts and lists them | 8 of 8 stopped | 12 of 12 stopped | 0 of 10 stopped |
+| Careless: writes on its page only | 0 of 8 stopped | 7 of 12 stopped | 0 of 11 stopped |
+
+The normal version's lists in its real run of these jobs, worked out from the record, covered all 18 things that its 9 new drafts needed. It had
+no such page and no files, so the two are not quite alike.
+
+**What follows from each result, set before the run**
+
+| News changes again, and the draft is stopped | Then |
+| --- | --- |
+| 7 or 8 of 8 | The small design holds up. Propose to go on with it in place of the 2,000 lines |
+| 5 or 6 of 8 | Mend the instructions once and run only the missed jobs again |
+| 4 or fewer | Pages can't be left to the model like this. Keep the normal version |
+
+If more than one old draft of the 8 made wrong could still go out, the first row does not count. The normal version left 0.
+
+Cost: two workers with six jobs each, about 250,000 plan tokens, going by about 122,000 a worker in the large memory test. No API charges
+and no paid reader: the program counts, and the drafts are in the result for anyone to read. Rehearsed through the bridge. **Not started.**
+One pass with one model, so it screens and proves nothing. A worker answers six jobs in a row, so a later one can be coloured by an earlier one.
