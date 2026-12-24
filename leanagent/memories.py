@@ -15,9 +15,9 @@ A memory has:
   look(number)      for the owner: a Look at one entry.
   release(number, look)
                     for the owner: a `with` block that gives the text, or raises LookupError
-                    or PermissionError if the draft should not be used, or if what it had read
-                    and did not list has changed again since that Look. Nothing in the memory
-                    changes until the block ends.
+                    or PermissionError if the draft should not be used, or if what stands for
+                    anything it had read and did not list has changed since that Look. Nothing
+                    in the memory changes until the block ends.
   questions()       for the owner: the changes to the owner's own entries that the assistant asks
                     them to confirm. Each has `number`, `text`, `was` (entries) and `job`.
   answer(number, yes, text)
@@ -40,16 +40,33 @@ from .loop import NotSaved
 WHO = "leanagent"
 
 
+@dataclass(frozen=True)
+class Standing:
+    """An entry that stands where something changed. It can be on hold itself: then it is not
+    settled, and `because` holds the changes it waits for."""
+    number: int
+    text: str
+    state: str = "current"
+    because: tuple = ()
+
+
 class Change(tuple):
     """One thing the writer had read, and what became of it. It is the pair of the old words and
-    the new, and knows more: `now` holds each entry that stands in its place, or none; `reason` is
-    the one given if it was taken back; `source` and `change` are the numbers of the two entries."""
+    the new, and knows more: `stands` holds each entry that stands in its place, or none; `reason`
+    is the one given if it was taken back; `source` and `change` are the numbers of the two entries."""
 
-    def __new__(cls, was, now=(), reason="", taken_back=False, source=0, change=0):
+    def __new__(cls, was, stands=(), reason="", taken_back=False, source=0, change=0):
+        now = tuple(s.text for s in stands)
         self = super().__new__(cls, (was, "\n".join(now) or "Taken back, and nothing stands in its place."))
-        self.was, self.now, self.reason, self.taken_back = was, tuple(now), reason, taken_back
+        self.was, self.now, self.stands, self.reason, self.taken_back = was, now, stands, reason, taken_back
         self.source, self.change = source, change
         return self
+
+    @property
+    def shown(self):
+        """What an owner who was shown this has seen. Differs as soon as any of it does."""
+        return [self.source, self.change,
+                [[s.number, s.state, [c.shown for c in s.because]] for s in self.stands]]
 
 
 @dataclass(frozen=True)
@@ -61,6 +78,10 @@ class Look:
     changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
     asked: tuple = ()      # open questions whose answer decides whether it still stands
+
+
+def _shown(look):
+    return look.state, sorted(c.shown for c in look.unlisted)
 
 
 class AgentMemory:
@@ -107,44 +128,42 @@ class AgentMemory:
                     tuple(self._change(*pair) for pair in pairs),
                     tuple(owner.hinges_on(number)) if current else ())
 
-    def _change(self, was, now):
-        if now.state != "withdrawal":
-            return Change(was.text, (now.text,), "", False, was.number, now.number)
-        reason = "" if now.text == "No reason given." else now.text
-        return Change(was.text, tuple(self._standing(was.number)), reason, True,
+    def _change(self, was, now, deeper=True):
+        taken_back = now.state == "withdrawal"
+        reason = now.text if taken_back and now.text != "No reason given." else ""
+        return Change(was.text, self._standing(was if taken_back else now, deeper), reason, taken_back,
                       was.number, now.number)
 
-    def _standing(self, number):
-        """The words that stand now that this entry was taken back: what it had replaced, or
-        whatever has taken the place of that."""
-        owner, seen, todo, found = self.memory.owner(), {number}, [number], {}
+    def _standing(self, entry, deeper):
+        """What stands where this entry was: the entry itself, whatever has taken its place, or
+        if it was taken back, the same for what it had replaced."""
+        owner, seen, todo, found = self.memory.owner(), {entry.number}, [entry.number], {}
         while todo:
             entry, _ = owner.open(todo.pop())
             if entry.state in ("current", "on hold"):
-                found[entry.number] = entry.text
+                found[entry.number] = Standing(
+                    entry.number, entry.text, entry.state + (f" ({entry.why})" if entry.why else ""),
+                    tuple(self._change(*pair, deeper=False) for pair in owner.why_held(entry.number))
+                    if deeper and entry.state == "on hold" else ())
                 continue
             after = [int(n) for n in re.findall(r"#(\d+)", entry.why)] if entry.state == "replaced" else ()
             new = {*(after or entry.replaces)} - seen
             seen |= new
             todo += new
-        return [found[n] for n in sorted(found)]
+        return tuple(found[n] for n in sorted(found))
 
     @contextmanager
     def release(self, number, look=None):
-        now, owner = set(), self.memory.owner()
-        # One step, so that no question can come up between the two.
-        with self.memory._tx(), self._unasked(owner, number), owner.release(
-                number, warn=lambda was, change: now.add((was.number, change.number))) as text:
-            if look and now != {(c.source, c.change) for c in look.unlisted}:
+        owner = self.memory.owner()
+        with owner.reply():     # nobody else can save anything until this ends
+            now = self.look(number)
+            if now.asked:
+                raise PermissionError(f"Whether it still stands depends on question"
+                                      f" #{now.asked[0].number}. Answer that first.")
+            if look and _shown(now) != _shown(look):
                 raise PermissionError("Something it may rest on changed just now. Look at it again.")
-            yield text
-
-    @contextmanager
-    def _unasked(self, owner, number):
-        if asked := owner.hinges_on(number):
-            raise PermissionError(f"Whether it still stands depends on question #{asked[0].number}."
-                                  " Answer that first.")
-        yield
+            with owner.release(number) as text:
+                yield text
 
     def close(self):
         self.memory.close()

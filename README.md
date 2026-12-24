@@ -74,19 +74,23 @@ The assistant sees only memory entries that have no labels, until you allow more
 - If it had read something that has since changed and did not list it, `approve` shows you the old and new
   words and approves nothing. You can still approve the draft as it is, with the code it prints. The code
   is for that draft and those changes: if anything else changes, you are asked again.
-- A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
-  a search result alone, the draft stays approvable.
+- The calls in one reply are saved together or not at all: if something was taken back and an add failed,
+  none of them is saved. `work` lists what the assistant tried to save and never managed to. It goes by the
+  words, so something that was then saved in other words is listed too.
+- An entry the assistant saw only in search results, and didn't open, doesn't count unless the draft lists it.
+  If such an entry changes, the draft stays approvable and you are not asked.
 - **Experiment:** tell the assistant that something you saved has changed, and it can only ask. `work` and
   `drafts` show what you had saved, what would replace it and what you had told it. Until you run
   `leanagent desk answer NUMBER yes` (or `no`), drafts that depend on the answer can't be approved. This
   relies on the assistant trying to replace your entry. If it only mentions the change in its reply or in a
   loose note, nothing is asked and the old draft can still be approved.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
-  opens the change and then, in a later reply, saves the draft as replacing the held one.
+  opens the change and then, in a later reply, saves the draft as replacing the held one. If it gives a
+  list, the change must be on it. The same words without that stay on hold.
 - A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
-  `approved; now on hold`.
+  `approved; now on hold`, or shows what changed after you approved it.
 - A draft based on limited entries is shown as `LIMITED TO` their labels. Approving it is still up to you.
 - A model that refuses or is cut off ends the job. Nothing is retried on a different model.
 
