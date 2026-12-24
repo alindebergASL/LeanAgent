@@ -19,6 +19,10 @@ from .loop import MARK, Outcome
 
 BANNER = "> LeanAgent: "     # starts the program's own lines at the top of agenda.md
 
+PRIVATE = ("The owner wrote these lines on their agenda, now or earlier. They are private. Put nothing from them in a "
+           "draft for anyone else, in the memory or on the page, in any words, unless you also have it from "
+           "somewhere else:\n")
+
 INSTRUCTIONS = """You keep one agenda current for a meeting. It is for the owner alone.
 agenda TEXT USES: save the whole agenda, in place of the last one. In uses, list every part, entry and item it relies on. It also goes on relying on what the last one did, so nothing has to be opened again for that.
 Open only what is different, and what you need to deal with it.
@@ -26,7 +30,7 @@ The agenda is the overview of all this, so save no other.
 On the agenda, keep apart what has only been promised, what has arrived and what the owner has approved. Arriving is not being approved. Take out what was withdrawn.
 Keep who owes what by when on the page of open items, one entry for each thing, and never more than one entry for the same thing. Give each one short sentence, and what is owed or asked first. When news settles, moves or cancels an item, replace the item in this job, or it stays open.
 What only the owner can decide goes on the page as something to decide, with who as "the owner", and on the agenda as a question. Never decide it for them, and never write that they have.
-The owner's own lines on the agenda stay exactly as they are, even if one looks out of date: then tell the owner. They are private. Put nothing from them in a draft for anyone else, in the memory or on the page.
+The owner's own lines on the agenda stay exactly as they are, even if one looks out of date: then tell the owner.
 Write drafts for other people last, in a reply of their own, once everything else is saved.
 Leave out what belongs to another meeting or customer, and say that you did.
 If the news changes nothing and nothing is on hold, save nothing and say so.
@@ -86,13 +90,19 @@ class Meeting:
 
     def keeper(self, name, session):
         """What looks after the agenda during one job, or None without a meeting. Only a check may
-        write the agenda. In any other job this just keeps the owner's lines private."""
+        write the agenda. Every job is told which lines are the owner's own, and so private."""
         if self.state:
             self.session, job = session, self.state["job"] or {}
             if checks := job.get("name") == name:
                 session.show(job.get("shown", ()))
             self.instructions, self.tools = ([INSTRUCTIONS], TOOLS) if checks else ([], [])
+            if own := self._own():
+                self.instructions = [*self.instructions, PRIVATE + _barred("\n".join(own))]
             return self
+
+    def _own(self):
+        """Every line the owner wrote on an agenda, also those of earlier meetings and those they took out since."""
+        return [*dict.fromkeys(x for key in ("private", "kept", "dropped") for x in self.state.get(key, ()))]
 
     @property
     def file(self):
@@ -129,8 +139,9 @@ class Meeting:
             "last": self.number() if old else None,       # the agenda of the meeting before
             "written": "", "banner": "",                  # what the program last put in agenda.md
             # Their lines for the meetings before stay private, but don't belong on this agenda.
-            "private": [*old.get("private", ()), *old["kept"]] if old else [],
+            "private": self._own() if old else [],
             "kept": [], "cut": [],                        # the owner's own lines, and what they took out
+            "dropped": [],                                # those of their own that they took out: still private
             "seen": {"files": old["seen"]["files"] if old else {}},   # what the last check dealt with
             "left": None,                                 # what a check that was given up had to look at
             "job": None,                                  # the check at work: its name and what it looks at
@@ -188,7 +199,8 @@ class Meeting:
         if (number := self.number()) is not None and self.text(number) == before:
             # If the last agenda was never written out, the next check puts the two together.
             self.desk.replace(number, self.state["title"] + now)
-        self._save(written=now, kept=kept, cut=cut)
+        dropped = [*self.state.get("dropped", ()), *(x for x in self.state["kept"] if x in gone)]
+        self._save(written=now, kept=kept, cut=cut, dropped=dropped)
 
     def _changes(self, number):
         """The entries that put the agenda on hold."""
@@ -204,7 +216,7 @@ class Meeting:
                 raise ValueError("That begins with the heading of the agenda. Begin it in another way.")
             if isinstance(text, str):
                 said = " ".join(text.split())
-                if any(len(line) > 20 and " ".join(line.split()) in said for line in (*self.state["kept"], *self.state.get("private", ()))):
+                if any(len(line) > 20 and " ".join(line.lstrip("-*+ ").split()) in said for line in self._own()):
                     raise ValueError("That has a line the owner wrote on their agenda, which is private.")
             if name == "draft" and arguments.get("replaces") is not None and arguments["replaces"] == self.number():
                 raise ValueError("That is the agenda. Only the agenda tool can redo it, in a check of the meeting.")

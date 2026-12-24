@@ -277,6 +277,38 @@ class Edits(MeetingCase):
         for answer in model.results:
             self.assertIn("which is private", answer)
 
+    def test_a_line_without_its_dash_or_taken_out_since_is_turned_down_too(self):
+        self.first()
+        self.edit("- Slide: promised by Mei", "- Slide: promised by Mei\n- We would go down to 40,000 if pushed")
+        self.check()
+        said = [("draft", {"text": "Hello. We would go down to 40,000 if pushed. Thanks"})]
+        self.desk.work("Write to them.", model := Scripted(said, "Done."))
+        self.assertIn("which is private", model.results[0])
+        self.edit("\n- We would go down to 40,000 if pushed", "")
+        self.check()
+        self.desk.work("Write to them.", model := Scripted(said, "Done."))
+        self.assertIn("which is private", model.results[0])
+
+    def test_every_job_is_told_which_lines_are_private(self):
+        def told():
+            self.desk.work("Write.", model := Scripted("Done."))
+            return model.system.partition("They are private.")[2]
+        self.assertEqual(told(), "")
+        self.first()
+        self.edit("- Slide: promised by Mei", "- Slide: promised by Mei\n- Luis is leaving")
+        self.check()
+        self.edit("- Luis is leaving", "- Bo is leaving")
+        self.plan.write_text(PLAN + "- Tea by Omar\n")
+        self.check(READ, "Done.")
+        in_a_check, after = self.model.system, told()
+        self.now = UNTIL
+        self.check()
+        self.meeting.begin("Review", UNTIL + timedelta(days=7), UNTIL)
+        for text in (in_a_check, after, told()):
+            self.assertIn("| - Bo is leaving", text)
+            self.assertIn("| - Luis is leaving", text)     # no longer on it, and still private
+            self.assertNotIn("Slide", text)
+
     def test_an_edit_during_a_check_is_not_lost(self):
         self.first()
         self.plan.write_text(PLAN + "- Tea by Omar\n")
