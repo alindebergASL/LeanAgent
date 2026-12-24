@@ -55,8 +55,10 @@ def test_plain_claude_stays_in_its_own_folder(tmp_path):
         assert p.call("remove", {"name": name}, now).startswith("Not done")
     assert p.call("write", {"name": "letters/a.txt", "text": "Hi"}, now) == "Written."
     p.changed(now)      # as after every reply
-    assert p.call("files", {}, weeks.at("0202T14:00")).count("Monday 01 February, 09:15") == 1
     assert (tmp_path / "files/plan.md").read_text() == "Theirs."
+    (tmp_path / "files/plan.md").write_text("Changed.")
+    assert p.call("files", {}, weeks.at("0202T14:00")) == ("files/plan.md · Tuesday 02 February, 14:00\n"
+                                                           "letters/a.txt · Monday 01 February, 09:15")
 
 
 def test_a_reader_is_not_told_which_is_which(tmp_path):
