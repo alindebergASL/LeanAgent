@@ -309,6 +309,14 @@ class Edits(MeetingCase):
             self.assertIn("| - Luis is leaving", text)     # no longer on it, and still private
             self.assertNotIn("Slide", text)
 
+    def test_a_line_the_owner_has_just_written_is_private_in_a_job_begun_at_once(self):
+        self.first()
+        self.edit("- Slide: promised by Mei", "- Slide: promised by Mei\n- We would go down to 40,000 if pushed")
+        said = [("draft", {"text": "Hello. We would go down to 40,000 if pushed. Thanks"})]
+        self.desk.work("Write to them.", model := Scripted(said, "Done."))    # no check or listing in between
+        self.assertIn("| - We would go down to 40,000 if pushed", model.system.partition("They are private.")[2])
+        self.assertIn("which is private", model.results[0])
+
     def test_an_edit_during_a_check_is_not_lost(self):
         self.first()
         self.plan.write_text(PLAN + "- Tea by Omar\n")
