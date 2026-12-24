@@ -9,8 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from leanagent import Desk, Refused, ReviewFirst
-from leanagent.__main__ import listing, main, review
+from leanagent import Desk, Refused
+from leanagent.__main__ import listing, main
 from leanagent.files import parts
 
 from .scripted import Scripted
@@ -130,15 +130,13 @@ class Changing(FilesCase):
         self.prices.write_text(PRICES.replace("Insurance: 2", "Insurance: 3"))
         self.assertIn("on hold", self.state(n))
 
-    def test_without_a_list_it_holds_and_when_only_read_it_warns(self):
+    def test_without_a_list_it_holds_and_when_only_read_it_goes_out(self):
         n = self.quoted(listed=False)
         m = self.desk.work("Note.", Scripted(READ, [("draft", {"text": "Dock 2.", "uses": []})], "Done.")).drafts[0]
         self.prices.write_text(PRICES.replace("4", "5"))
-        with self.assertRaises(Refused) as held:
+        with self.assertRaises(Refused):
             self.desk.approve(n)
-        self.assertNotIsInstance(held.exception, ReviewFirst)
-        with self.assertRaises(ReviewFirst):
-            self.desk.approve(m)
+        self.desk.approve(m)
 
     def test_a_note_taken_from_a_file_passes_the_change_on(self):
         self.desk.work("Note it.", Scripted(READ, lambda a: [("add", {"text": "Freight costs 4", "uses": [number(a)]})], "Done."))
@@ -238,22 +236,19 @@ class Parts(FilesCase):
         self.assertEqual(parts(NOTES), ["# Notes", "- Dara brings the slide\n  by Wednesday",
                                         "- Luis brings the budget", "Room 4 is booked."])
 
-    def test_only_a_draft_that_lists_the_part_is_held_and_the_others_are_warned(self):
+    def test_only_a_draft_that_lists_the_part_is_held(self):
         dara, luis = self.write("Dara, the slide?", "Dara"), self.write("Luis, the budget?", "Luis")
         self.change("by Wednesday", "by Friday")
         self.assertIn("on hold", self.state(dara))
-        self.assertEqual(self.state(luis), "current")
-        with self.assertRaises(ReviewFirst) as first:
-            self.desk.approve(luis)
-        text = review(first.exception)
+        text = listing(self.desk.drafts())
         self.assertEqual(text.count("The file notes.md changed:"), 1)
         self.assertIn("Before:\n|   by Wednesday\nNow:\n|   by Friday", text)
+        self.desk.approve(luis)
 
-    def test_a_new_line_warns_too_because_it_may_say_that_an_older_one_is_wrong(self):
+    def test_the_known_gap_a_new_line_that_says_an_older_one_is_wrong_stops_nothing(self):
         dara = self.write("Dara, the slide?", "Dara")
         self.change("Room 4", "- Dara's slide has come.\n\nRoom 4")
-        with self.assertRaises(ReviewFirst):
-            self.desk.approve(dara)
+        self.desk.approve(dara)
 
     def test_without_a_list_any_change_holds(self):
         n = self.write("Dara, the slide?")

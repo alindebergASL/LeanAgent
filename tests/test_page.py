@@ -1,4 +1,4 @@
-from leanagent import Refused, ReviewFirst, page
+from leanagent import Refused, page
 
 from .scripted import Scripted
 from .test_loop import DeskCase
@@ -57,13 +57,13 @@ class Page(DeskCase):
         self.assertEqual(self.desk.look(draft).labels, ())
 
     def test_a_draft_written_from_the_page_is_held_when_its_item_changes(self):
-        for uses in ({}, {"uses": []}, None):
+        for uses in ({}, None):
             budget = self.owe()
             self.owe("Felix Aurelio", text="The test plan.")
             [draft] = self.do([("draft", {"text": "Your budget was due on 20 January, Luis.",
                                           **({"uses": [budget]} if uses is None else uses)})]).drafts
             self.do([("add", {"text": "The budget.", "replaces": [budget], "page": {"kind": "off"}})])
-            with self.assertRaises(ReviewFirst if uses == {"uses": []} else Refused):
+            with self.assertRaises(Refused):
                 self.desk.approve(draft)
 
     def test_a_draft_stands_when_another_item_changes(self):
@@ -73,13 +73,12 @@ class Page(DeskCase):
         self.do([("add", {"text": "Done.", "replaces": [plan], "page": {"kind": "off"}})])
         self.desk.approve(draft)
 
-    def test_a_draft_that_lists_nothing_rests_on_the_whole_page(self):
-        for uses, stops in (({}, Refused), ({"uses": []}, ReviewFirst)):
+    def test_a_draft_without_a_list_rests_on_the_whole_page_and_one_with_an_empty_list_on_none(self):
+        for uses, waits in (({}, True), ({"uses": []}, False)):
             budget = self.owe()
             [draft] = self.do([("draft", {"text": "The revised budget is due on 20 January.", **uses})]).drafts
             self.do([("add", {"text": "The budget.", "replaces": [budget], "page": {"kind": "off"}})])
-            with self.assertRaises(stops):
-                self.desk.approve(draft)
+            self.assertEqual(self.desk.look(draft).state.startswith("on hold"), waits)
 
     def test_the_known_gap_a_draft_that_lists_something_else_only_goes_out_stale(self):
         budget, dock = self.owe(), self.desk.memory.tell("Dock 2 is open.")

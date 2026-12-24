@@ -130,6 +130,7 @@ class CodeTool(DeskCase):
         self.model = Scripted([("open", {"number": self.fee})], corrected, self._quote, "Done.")
         with Code() as code:
             drafts = self.desk.work("Quote the freight.", self.model, code=code).drafts
+        self.missed = self.desk.memory.session("x").missed(drafts[0])
         return [self.desk.look(n) for n in drafts]
 
     def _quote(self, answers):
@@ -144,21 +145,21 @@ class CodeTool(DeskCase):
         self.assertIn("| The freight fee is 5", self.told)
 
     def test_a_correction_it_printed_is_not_shown_twice(self):
-        listed, _ = self._drafts_after("print(entry({new}))")
+        self._drafts_after("print(entry({new}))")
         self.assertEqual(1, self.told.count("| The freight fee is 5"))
-        self.assertEqual((), listed.unlisted)
+        self.assertEqual("", self.missed)
 
     def test_a_correction_that_could_not_be_shown_does_not_count_as_read(self):
         self.enterContext(patch("leanagent.code.SHOWN", 20))
-        listed, unlisted = self._drafts_after("entry({new})\nprint('checked')")
+        _, unlisted = self._drafts_after("entry({new})\nprint('checked')")
         self.assertNotIn("The freight fee is 5", self.told)
         self.assertIn("1 more", self.told)
-        self.assertEqual(1, len(listed.unlisted))
+        self.assertIn(f"#{self.new}", self.missed)
         self.assertIn("on hold", unlisted.state)
 
     def test_a_correction_that_was_only_found_does_not_count_as_read(self):
-        listed, unlisted = self._drafts_after("print(find('freight fee'))")
-        self.assertEqual(1, len(listed.unlisted))
+        _, unlisted = self._drafts_after("print(find('freight fee'))")
+        self.assertIn(f"#{self.new}", self.missed)
         self.assertIn("on hold", unlisted.state)
 
     def _stopped(self):
@@ -251,8 +252,8 @@ class KeepingOrder(DeskCase):
         self._tidy(replaces=[self.fee, self.contact])
         self.assertIn("on hold", self.desk.look(self.quote).state)
 
-    def _warnings(self, together):
-        """How many the owner gets about a note to Petra, once the fee has changed and the overview was redone."""
+    def _sent_back(self, together):
+        """Whether the assistant has to check a note to Petra again, once the fee has changed and the overview was redone."""
         overview = self._tidy()
         fee = self.desk.memory.memory.owner().add("Halvorsen: the freight fee is 5", [self.fee]).number
         redo = ("add", {"text": "Halvorsen: freight fee 5, contact Petra Lind",
@@ -261,14 +262,14 @@ class KeepingOrder(DeskCase):
         model = Scripted([("open", {"number": overview}), ("open", {"number": fee})],
                          *([[draft, redo]] if together else [[redo], [draft]]), "Done.")
         [note] = self.desk.work("Write to Petra.", model).drafts
-        return len(self.desk.look(note).unlisted)
+        return bool(self.desk.memory.session("x").missed(note))
 
-    def test_an_overview_redone_before_the_drafts_warns_nobody(self):
-        self.assertEqual(0, self._warnings(together=False))
+    def test_an_overview_redone_before_the_drafts_costs_nothing(self):
+        self.assertFalse(self._sent_back(together=False))
 
-    def test_an_overview_redone_beside_a_draft_warns_the_owner(self):
+    def test_an_overview_redone_beside_a_draft_sends_the_assistant_back(self):
         """About nothing but the assistant's own tidying. So the instructions say to redo it first."""
-        self.assertEqual(1, self._warnings(together=True))
+        self.assertTrue(self._sent_back(together=True))
 
     def test_an_overview_says_itself_that_it_is_out_of_date(self):
         overview = self._tidy()

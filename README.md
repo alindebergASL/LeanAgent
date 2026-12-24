@@ -70,8 +70,8 @@ leanagent desk done NUMBER "It came."        # take something off the list yours
 - If the news names somebody who owes something and the assistant leaves the item as it was, you are asked whether it
   is still open. It goes by names, so news that names nobody is missed.
 - If something had changed before the assistant wrote a note, it is told, opens the change and writes the note again.
-  Then `approve` does not ask you to look at that change. So you rely on the assistant there: if it has seen the
-  change and still writes the old words, nothing warns you. A change after the note was written asks you as before.
+  You rely on the assistant there: if it has seen the change and still writes the old words, nothing stops it.
+  A change after the note was written stops it only if the note lists what changed.
 - After each check you get a short message: what changed and what you have to do. The assistant decides what goes
   in it, and is told what is due or overdue before it writes. The program adds only new drafts to read and what went
   wrong, such as an agenda that is out of date.
@@ -91,9 +91,9 @@ leanagent desk init --files FOLDER       # two more tools: files (the names) and
 - Files are compared when a job starts or goes on, at each reply, and when you run `drafts` or `approve`.
   Only files that were read are compared. If the folder can't be reached, all of these stop and say so.
 - It reads plain text up to 50,000 characters: no PDF, Word or Excel, nothing hidden and no links.
-- **Each paragraph, list item and table row counts by itself.** A draft waits when a part it lists changes. When
-  anything else in a file it was written from changes, `approve` shows you that first, since a new line can make an
-  old one wrong. Changed and changed back counts as a change.
+- **Each paragraph, list item and table row counts by itself.** A draft waits when a part it lists changes. A
+  change to anything else in the file stops nothing, even a new line that says an old one is wrong. Changed and
+  changed back counts as a change.
 - The first read of a big folder is slow: 20 files of 100 lines took 11 seconds, and later checks under half a second.
 - Every version that was read or noticed is kept in full in the memory, and what was read also in `desk/jobs/`.
 
@@ -125,8 +125,8 @@ The program runs in [Monty](https://github.com/pydantic/monty), a separate proce
 that a model wrote. It has no files, no network and no other programs. It is stopped after 5 seconds of its own
 work or at 100 MB, and only the first 10,000 characters it prints come back. It cannot save, withdraw or draft
 anything: the assistant does that afterwards, with the same tools and rules as always. What a program opens
-counts for the draft made from it, so that is held or warned about like any other, and a program that
-opens sixty entries can bring warnings about all sixty. But opening a correction in a program does not show
+counts for a draft that gives no list, so one that opens sixty entries can put that draft on hold for a
+change to any of them. But opening a correction in a program does not show
 that the assistant read it. So the corrections it opened are shown to the assistant under the program's output,
 and a draft goes on waiting for any that were not. A program reaches your files only as far as the assistant
 has read them into the memory. A job begun with `--code` also needs it to go on.
@@ -140,7 +140,8 @@ the facts into one entry instead would put every draft that rests on them on hol
 For a meeting the agenda is that overview, so no other is saved.
 
 In one pass of four made-up jobs, Claude Opus 5.6 used both well. It also redid an overview after it had written
-its drafts, which had the owner asked about both drafts for nothing, so it is now told to do that first. No
+its drafts, which had the owner asked about both drafts for nothing. That question is gone since, but the
+assistant is still told to do the overview first. No
 model has run with that change yet, nor with programs or overviews together with files and a meeting.
 
 ## What the model can't do
@@ -167,9 +168,9 @@ when it is replaced or withdrawn. Entries with a label are never on it. What it 
 not do is measured by `python -m experiments.page_of_open_items`, free, with made-up data.
 
 What a job shows by itself has numbers: the items on the page, and in a check of the meeting the agenda and the
-changed parts of files. The assistant is told to list the ones it relies on. A draft that lists nothing at all rests
-on everything the job showed. **Known gap:** if a draft lists other things and leaves out one of these, nothing
-warns you when that one changes, unless it is a page item whose person the draft names.
+changed parts of files. The assistant is told to list the ones it relies on. A draft without a list rests
+on everything the job showed. **Known gap:** if a draft has a list and leaves out one of these, even an empty list,
+nothing stops it when that one changes.
 
 ## Swap a part
 
@@ -183,9 +184,9 @@ warns you when that one changes, unless it is a page item whose person the draft
 - The conversation only grows. A very long job will hit a limit rather than tidy up after itself.
 - The assistant lists the entries a draft or note is based on, and a change to one of those puts it on hold.
   If it gives no list, everything it opened or saved in that job counts, so unrelated drafts are held too.
-- If it had read something that has since changed and did not list it, `approve` shows you the old and new
-  words and approves nothing. You can still approve the draft as it is, with the code it prints. The code
-  is for that draft and those changes: if anything else changes, you are asked again.
+- **If it relied on something and forgot to list it, nothing stops the draft when that changes, and nothing
+  tells you.** If the change came before the draft was written, the assistant is told when it saves the draft and can
+  check. After that, reading the draft is up to you.
 - The calls in one reply are saved together or not at all: if something was taken back and an add failed,
   none of them is saved. `work` lists what the assistant tried to save and never managed to. It goes by the
   words, so something that was then saved in other words is listed too.
@@ -194,9 +195,9 @@ warns you when that one changes, unless it is a page item whose person the draft
 - **Experiment:** tell the assistant that something you saved has changed, and it can only ask. `work` and
   `drafts` show what you had saved, what would replace it and what you had told it. Until you run
   `leanagent desk answer NUMBER yes` (or `no`), approving a draft that depends on the answer shows you the
-  question first. You can still approve it as it is, with the code it prints. This
-  relies on the assistant trying to replace your entry. If there are more questions about one entry, a yes goes
-  to the newest first, and closes the others. If it only mentions the change in its reply or in a
+  question first. You can still approve it as it is, with the code it prints. The code is
+  for that draft and those questions: a new question makes a new code. This relies on the assistant trying to
+  replace your entry. If there are more questions about one entry, a yes goes to the newest first, and closes the others. If it only mentions the change in its reply or in a
   loose note, nothing is asked and the old draft can still be approved. A check of the meeting can ask too:
   the question is then in the message after the check. A program can't open a question, so the assistant has
   to read it itself.
@@ -206,7 +207,7 @@ warns you when that one changes, unless it is a page item whose person the draft
 - A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
-  `approved; now on hold`, or shows what changed after you approved it.
+  `approved; now on hold` if it listed that fact.
 - A draft based on limited entries is shown as `LIMITED TO` their labels. Approving it is still up to you.
 - A model that refuses or is cut off ends the job. Nothing is retried on a different model.
 

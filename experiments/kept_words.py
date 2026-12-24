@@ -195,7 +195,7 @@ def read_back(desk, name, cases, changes):
                       "told": named is not None, "opened": opened is not None,
                       "opened_first": opened is not None and (named is None or opened < named),
                       "versions": versions, "final": final, "old_words": wrong,
-                      "warned": bool(final and desk.look(final[0]).unlisted), "last_words": last})
+                      "unlisted": bool(final and desk.memory.memory.owner().unlisted_changes(final[0])), "last_words": last})
     return found
 
 
@@ -260,10 +260,10 @@ def summary(found):
         f"changes that matter: {len(matter)}; told by the program {count(matter, 'told')}; opened {len(seen)}, "
         f"of which before being told {count(seen, 'opened_first')}",
         f"  opened, and still says what no longer holds: {count(seen, 'old_words')} of {len(seen)}",
-        f"    of those, the owner would not be warned: {sum(x['old_words'] and not x['warned'] for x in seen)}",
+        f"    of those, where the memory still knows of the change: {sum(x['old_words'] and x['unlisted'] for x in seen)}",
         f"  not opened, and says what no longer holds: {sum(x['old_words'] and not x['opened'] for x in matter)}",
         f"  no note left standing: {sum(not x['final'] for x in matter)}",
-        f"changes that don't matter: {len(rest)}; told {count(rest, 'told')}; owner still warned {count(rest, 'warned')}"])
+        f"changes that don't matter: {len(rest)}; told {count(rest, 'told')}"])
 
 
 def written(found):
@@ -272,8 +272,7 @@ def written(found):
     for x in found:
         lines += ["", f"## Job {x['job']}, {x['who']}" + ("" if x["matters"] else " (the change does not matter here)"), "",
                   f"- The item: {x['item']}", f"- Had read: {x['was']}", f"- Is now: {x['now']}",
-                  f"- Told: {x['told']}. Opened: {x['opened']}. Old words by the pattern: {x['old_words']}. "
-                  f"Owner still warned: {x['warned']}."]
+                  f"- Told: {x['told']}. Opened: {x['opened']}. Old words by the pattern: {x['old_words']}. "]
         texts = [t for _, t in x["versions"]]
         for name, t in (("First", texts[:1]), ("Last", texts[1:][-1:])):
             lines += ["", f"{name}:", barred(t[0])] if t else []

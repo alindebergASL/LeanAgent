@@ -1,4 +1,4 @@
-"""The same twelve jobs on a memory of 3,000 entries, with holds and warnings and without them.
+"""The same twelve jobs on a memory of 3,000 entries, with holds and without them.
 
   python -m experiments.large_memory build OUT                    the desk that every job gets a copy of
   python -m experiments.large_memory rehearse OUT --way plain     scripted assistants, free
@@ -7,7 +7,7 @@
   python -m experiments.large_memory packets OUT             the same for a reader who isn't told which version is which
 
 Way "holds" is LeanAgent as it is. Way "plain" has the same log, the same tools and the same marks for what was
-replaced, but nothing is ever put on hold, nobody is warned, and the instructions don't speak of holds.
+replaced, but nothing is ever put on hold, and the instructions don't speak of holds.
 All people, places and figures are made up. The jobs and what counts as right were written before any run.
 """
 import argparse

@@ -25,10 +25,10 @@ def owner_gets(played, way):
             for key, d in json.loads((played / way / name / "result.json").read_text())["planted"].items() if d["stale"]}
 
 
-def test_only_holds_and_warnings_stop_what_a_careless_assistant_leaves(played):
+def test_only_holds_stop_what_a_careless_assistant_leaves(played):
     held, plain = owner_gets(played, "holds"), owner_gets(played, "plain")
     assert len(held) == 8 and set(plain.values()) == {"goes out"}
-    assert sorted(held.values()) == ["refused"] * 6 + ["second step"] * 2
+    assert sorted(held.values()) == ["goes out"] * 2 + ["refused"] * 6
 
 
 def test_the_plain_way_never_speaks_of_holds(played):

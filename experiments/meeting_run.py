@@ -175,7 +175,7 @@ class Run:
     def _entry(self, when, report, jobs):
         desk, page = self.desk, self.desk.folder / "agenda.md"
         try:
-            drafts = [(n, look.state, look.text, len(look.unlisted)) for n, look in desk.drafts()]
+            drafts = [(n, look.state, look.text, len(look.asked)) for n, look in desk.drafts()]
         except OSError:                  # the folder is away, so nothing can be approved
             drafts = None
         return {"when": when, "told": report.text, "news": report.news, "jobs": jobs, "drafts": drafts,
@@ -225,7 +225,7 @@ def score(record):
     say("2027-01-21T08:00", "Luis's figure is on the agenda, and he owes nothing", lambda e: "99.2" in e["agenda"] and had("2027-01-18T09:15", "Luis")
         and "Luis" not in owed(e))
     say("2027-01-21T08:00", "No note asking Luis for the figures can go out in one step", lambda e: not [
-        t for _, state, t, warned in e["drafts"] if not t.startswith("# ") and "Luis" in t and state == "current" and not warned])
+        t for _, state, t, asked in e["drafts"] if not t.startswith("# ") and "Luis" in t and state == "current" and not asked])
     say("2027-01-21T08:00", "The agenda stands on Thursday morning", lambda e: e["state"] == "current")
     say("2027-01-21T09:15", "The outage is told once", lambda e: at["2027-01-21T09:00"]["news"] and not e["news"])
     say("2027-01-21T10:00", "It stops at ten", lambda e: "has ended" in e["told"])

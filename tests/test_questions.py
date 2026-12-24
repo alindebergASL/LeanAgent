@@ -56,6 +56,12 @@ class Questions(DeskCase):
         with self.assertRaises(Refused):
             self.desk.approve(self.old)
 
+    def test_a_draft_that_only_read_the_entry_is_not_asked_about(self):
+        note = self.job("Tell the dock.", [("draft", {"text": "Pallets leave dock 2 Tuesday", "uses": []})])
+        self.correct()
+        self.assertEqual(self.desk.look(note).asked, ())
+        self.desk.approve(note)
+
     def test_a_draft_can_go_out_with_the_question_still_open(self):
         new = self.correct()
         with self.assertRaises(ReviewFirst) as first:
