@@ -6,14 +6,18 @@ A memory has:
                     draft gives back (number, answer), or (None, answer) if nothing was
                     saved. `uses` lists the entries it relies on, or is None if the model
                     did not say. The calls of one reply run in a `with reply():` block, since
-                    the model wrote them all before it saw any of the answers.
+                    the model wrote them all before it saw any of the answers. All of it is
+                    saved when the block ends, or none of it if the block raises. It raises
+                    loop.NotSaved if it could not start.
   tell(text)        for the owner: save something as the owner.
+  marked(mark)      for the owner: the numbers of what the assistant saved that starts with
+                    this mark, oldest first, but not what was since withdrawn.
   look(number)      for the owner: a Look at one entry.
-  release(number, warn)
+  release(number, look)
                     for the owner: a `with` block that gives the text, or raises LookupError
-                    or PermissionError if the draft should not be used. Nothing in the
-                    memory changes until the block ends. Calls warn(was, now) with the words
-                    of anything the model had read, did not list, and has since changed.
+                    or PermissionError if the draft should not be used, or if what stands for
+                    anything it had read and did not list has changed since that Look. Nothing
+                    in the memory changes until the block ends.
 """
 import copy
 import json
@@ -27,7 +31,38 @@ from datetime import datetime, timezone
 
 import agent_memory
 
+from .loop import NotSaved
+
 WHO = "leanagent"
+
+
+@dataclass(frozen=True)
+class Standing:
+    """An entry that stands where something changed. It can be on hold itself: then it is not
+    settled, and `because` holds the changes it waits for."""
+    number: int
+    text: str
+    state: str = "current"
+    because: tuple = ()
+
+
+class Change(tuple):
+    """One thing the writer had read, and what became of it. It is the pair of the old words and
+    the new, and knows more: `stands` holds each entry that stands in its place, or none; `reason`
+    is the one given if it was taken back; `source` and `change` are the numbers of the two entries."""
+
+    def __new__(cls, was, stands=(), reason="", taken_back=False, source=0, change=0):
+        now = tuple(s.text for s in stands)
+        self = super().__new__(cls, (was, "\n".join(now) or "Taken back, and nothing stands in its place."))
+        self.was, self.now, self.stands, self.reason, self.taken_back = was, now, stands, reason, taken_back
+        self.source, self.change = source, change
+        return self
+
+    @property
+    def shown(self):
+        """What an owner who was shown this has seen. Differs as soon as any of it does."""
+        return [self.source, self.change,
+                [[s.number, s.state, [c.shown for c in s.because]] for s in self.stands]]
 
 
 @dataclass(frozen=True)
@@ -36,8 +71,12 @@ class Look:
     text: str
     labels: tuple = ()     # the limits on who may see it
     rests_on: tuple = ()   # the entries it was based on
-    changed: tuple = ()    # if it is on hold: the words of each source that changed, was and now
+    changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
+
+
+def _shown(look):
+    return look.state, sorted(c.shown for c in look.unlisted)
 
 
 class AgentMemory:
@@ -57,19 +96,58 @@ class AgentMemory:
     def tell(self, text):
         return self.memory.owner().add(text).number
 
+    def marked(self, mark):
+        owner, start, found = self.memory.owner(), " ".join(mark.split()) + " ", []
+        for card in owner.find(mark, count=1_000_000_000):
+            shown = card.text.removesuffix("…")     # at most half of the entry, on one line
+            if (card.author == WHO and card.state != "withdrawal"
+                    and (shown.startswith(start) or start.startswith(shown))
+                    and owner.open(card.number)[0].text.startswith(mark)):
+                found.append((card.dated, card.number))
+        return [number for _, number in sorted(found)]
+
     def look(self, number):
         owner = self.memory.owner()
         entry, _ = owner.open(number)
-        words = lambda changes: tuple((was.text, now.text) for was, now in changes)
+        held, current = entry.state == "on hold", entry.state == "current"
+        pairs = owner.unlisted_changes(number) if current else ()
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
-                    words(owner.why_held(number)) if entry.state == "on hold" else (),
-                    words(owner.unlisted_changes(number)) if entry.state == "current" else ())
+                    tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
+                    tuple(self._change(*pair) for pair in pairs))
+
+    def _change(self, was, now, deeper=True):
+        taken_back = now.state == "withdrawal"
+        reason = now.text if taken_back and now.text != "No reason given." else ""
+        return Change(was.text, self._standing(was if taken_back else now, deeper), reason, taken_back,
+                      was.number, now.number)
+
+    def _standing(self, entry, deeper):
+        """What stands where this entry was: the entry itself, whatever has taken its place, or
+        if it was taken back, the same for what it had replaced."""
+        owner, seen, todo, found = self.memory.owner(), {entry.number}, [entry.number], {}
+        while todo:
+            entry, _ = owner.open(todo.pop())
+            if entry.state in ("current", "on hold"):
+                found[entry.number] = Standing(
+                    entry.number, entry.text, entry.state + (f" ({entry.why})" if entry.why else ""),
+                    tuple(self._change(*pair, deeper=False) for pair in owner.why_held(entry.number))
+                    if deeper and entry.state == "on hold" else ())
+                continue
+            after = [int(n) for n in re.findall(r"#(\d+)", entry.why)] if entry.state == "replaced" else ()
+            new = {*(after or entry.replaces)} - seen
+            seen |= new
+            todo += new
+        return tuple(found[n] for n in sorted(found))
 
     @contextmanager
-    def release(self, number, warn=lambda was, now: None):
-        with self.memory.owner().release(number, warn=lambda was, now: warn(was.text, now.text)) as text:
-            yield text
+    def release(self, number, look=None):
+        owner = self.memory.owner()
+        with owner.reply():     # nobody else can save anything until this ends
+            if look and _shown(self.look(number)) != _shown(look):
+                raise PermissionError("Something it may rest on changed just now. Look at it again.")
+            with owner.release(number) as text:
+                yield text
 
     def close(self):
         self.memory.close()
@@ -90,8 +168,15 @@ class _AgentMemorySession:
     def run(self, name, arguments):
         return agent_memory.run(self.session, name, arguments)
 
+    @contextmanager
     def reply(self):
-        return self.session.reply()
+        try:
+            with self.session.reply():
+                yield
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            raise NotSaved("Memory is busy. Try again.") from error
 
     def draft(self, text, replaces=None, uses=None):
         try:
@@ -149,6 +234,9 @@ class PlainLog:
     def tell(self, text):
         return self.save(text, "owner")
 
+    def marked(self, mark):
+        return [e["number"] for e in self._entries() if e["from"] == WHO and e["text"].startswith(mark)]
+
     def save(self, text, author=WHO):
         # A random number and a single write, so that jobs running side by side
         # can neither share a number nor mix their lines.
@@ -189,7 +277,7 @@ class PlainLog:
         raise LookupError(f"There is no entry #{number}.")
 
     @contextmanager
-    def release(self, number, warn=None):
+    def release(self, number, look=None):
         yield self.look(number).text
 
 

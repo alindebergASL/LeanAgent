@@ -33,7 +33,8 @@ agent-memory desk/memory.db add "Plan for Acme: 10 units in 2 shipments"
 pip install -e '.[claude]'               # or '.[openai]', with that provider's key set
 leanagent desk work "Ask the haulier for the trucks Acme needs" --model claude:MODEL
 leanagent desk drafts                    # read them; see which still stand, and what they rest on
-leanagent desk approve 1234567           # copies it to desk/approved/, and sends nothing
+leanagent desk approve 1234567           # copies it to desk/approved/, and sends nothing;
+                                         # stops first if something it may rest on has changed
 ```
 
 `work` is the only command that costs money. It stops after 40 requests, or makes no new request
@@ -69,16 +70,22 @@ The assistant sees only memory entries that have no labels, until you allow more
 - The conversation only grows. A very long job will hit a limit rather than tidy up after itself.
 - A job can't be paused and resumed. Its drafts and notes are kept, so start another job from those.
 - The assistant lists the entries a draft or note is based on, and a change to one of those puts it on hold.
-  If it leaves one out that it had read, `drafts` and `approve` tell you that it changed but do not stop. If it gives no list,
-  everything it opened or saved in that job counts, so unrelated drafts are held too.
-- A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
-  a search result alone, the draft stays approvable.
+  If it gives no list, everything it opened or saved in that job counts, so unrelated drafts are held too.
+- If it had read something that has since changed and did not list it, `approve` shows you the old and new
+  words and approves nothing. You can still approve the draft as it is, with the code it prints. The code
+  is for that draft and those changes: if anything else changes, you are asked again.
+- The calls in one reply are saved together or not at all: if something was taken back and an add failed,
+  none of them is saved. `work` lists what the assistant tried to save and never managed to. It goes by the
+  words, so something that was then saved in other words is listed too.
+- An entry the assistant saw only in search results, and didn't open, doesn't count unless the draft lists it.
+  If such an entry changes, the draft stays approvable and you are not asked.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
-  opens the change and then, in a later reply, saves the draft as replacing the held one.
+  opens the change and then, in a later reply, saves the draft as replacing the held one. If it gives a
+  list, the change must be on it. The same words without that stay on hold.
 - A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as
-  `approved; now on hold`.
+  `approved; now on hold`, or shows what changed after you approved it.
 - A draft based on limited entries is shown as `LIMITED TO` their labels. Approving it is still up to you.
 - A model that refuses or is cut off ends the job. Nothing is retried on a different model.
 

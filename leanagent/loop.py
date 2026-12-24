@@ -25,12 +25,17 @@ DRAFT = {
 MARK = "DRAFT\n"
 
 
+class NotSaved(Exception):
+    """Raised in or by a memory's reply(), which then saved nothing from the reply, and why."""
+
+
 @dataclass(frozen=True)
 class Outcome:
     ended: str     # "done", or why the job stopped early
     text: str      # the model's last words to the owner
     drafts: tuple  # the numbers of the drafts it saved
     tokens: int
+    unsaved: tuple = ()  # what it tried to save or take back, and never managed to
 
 
 def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000):
@@ -47,7 +52,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                           memory.instructions, f"Today is {today}."])
     tools = [*memory.tools, DRAFT]
     record("start", model=model.name, system=system, tools=tools, job=job)
-    conversation, saved, used = model.start(system, tools), [], 0
+    conversation, saved, used, tried = model.start(system, tools), [], 0, {}
 
     def call(name, arguments):
         if not isinstance(arguments, dict):
@@ -67,9 +72,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         if not (text := text.removeprefix(MARK)).strip():
             return "Not done. There is no text to save."
         number, answer = memory.draft(MARK + text, replaces, uses)
-        if number is not None and number not in saved:
-            drafts.add(number)
-            saved.append(number)
+        if number is not None:
+            fresh.append(number)
         return answer
 
     ask, new = conversation.say, job
@@ -87,15 +91,44 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
             ended = reply.stopped or "done"
             break
         # Every call gets an answer, even at a limit, so that nothing asked for is lost.
-        with memory.reply():
-            results = [(c.id, call(c.name, c.arguments)) for c in reply.calls]
+        fresh, results = [], [(c.id, "") for c in reply.calls]
+        try:
+            with memory.reply():
+                results = [(c.id, call(c.name, c.arguments)) for c in reply.calls]
+                # Half a correction would bring back a fact that is wrong, and free drafts with it.
+                done = {(c.name, not answer.startswith("Not done")) for c, (_, answer)
+                        in zip(reply.calls, results)}
+                if ("withdraw", True) in done and ("add", False) in done:
+                    raise NotSaved("Nothing in this reply was saved or read, because it took something"
+                                   " back and an add failed. Put that right and make every call again.")
+        except NotSaved as error:
+            results = [(id, f"Not done. {error}"
+                        + (f"\nThis call: {answer}" if answer.startswith("Not done") else ""))
+                       for id, answer in results]
+        else:
+            for number in dict.fromkeys(fresh):     # only now is it certain that they were saved
+                if number not in saved:
+                    drafts.add(number)
+                    saved.append(number)
+        for c, (_, answer) in zip(reply.calls, results):
+            if what := _change_asked(c):
+                tried[what] = tried.get(what) or not answer.startswith("Not done")
         record("results", results=results)
         if step == steps or used >= tokens:
             ended = "reached the step limit" if step == steps else "reached the token limit"
             break
         ask, new = conversation.answer, results
-    record("end", ended=ended, tokens=used)
-    return Outcome(ended, text, tuple(saved), used)
+    unsaved = tuple(what for what, managed in tried.items() if not managed)
+    record("end", ended=ended, tokens=used, unsaved=unsaved)
+    return Outcome(ended, text, tuple(saved), used, unsaved)
+
+
+def _change_asked(call):
+    """What a call would save or take back, in words; "" if it only reads."""
+    given = call.arguments if isinstance(call.arguments, dict) else {}
+    if call.name in ("add", "draft"):
+        return str(given.get("text", "")).removeprefix(MARK) or f"An empty {call.name}"
+    return f"Taking back #{given.get('number')}" if call.name == "withdraw" else ""
 
 
 def _any_in(numbers, drafts):
