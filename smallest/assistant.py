@@ -18,9 +18,10 @@ import agent_memory
 from agent_memory.tools import on_hold, show
 from pydantic_monty import Monty, MontyError
 
-WHO, FILES = "assistant", "files"           # who saves what in the memory
+WHO, FILES = "leanagent", "files"           # who saves what in the memory
 DRAFT, PAGE, FILE, LINE, GONE = "DRAFT\n", "PAGE ", "FILE ", "LINE OF ", "GONE FROM "
 SECONDS, WAIT, CALLS, SHOWN = 5, 10, 300, 20_000   # for one program: its own time, that of all it calls, calls, characters printed
+LISTED = 20                                 # waiting drafts a job begins with, besides those on hold
 YOURS = "---- Yours from here on. The assistant never sees it, and never changes it. ----"
 INSTRUCTIONS = Path(__file__).with_name("instructions.txt").read_text(encoding="utf-8").strip()
 TOOL = {
@@ -130,9 +131,9 @@ class Desk:
         for name, e in self.pages().items():
             path, yours, cut = self.folder / "pages" / f"{name}.md", "", set(self.state["cut"].get(name, ()))
             if path.exists():
-                head, _, rest = path.read_text(encoding="utf-8-sig").partition("\n")
-                top, _, yours = rest.partition(YOURS)
-                shown = re.search(r"#(\d+)", head)
+                top, _, yours = path.read_text(encoding="utf-8-sig").partition(YOURS)
+                shown = re.search(r"^> Page #(\d+), kept by.*$", top, re.M)     # whatever stands above it is the owner's too
+                top = top.replace(shown[0], "", 1) if shown else top
                 was = self.owner.open(int(shown[1]) if shown else e.number)[0].text.split("\n")[1:]
                 here, was = top.strip("\n").split("\n"), [x for x in was if x not in cut]
                 yours = "\n".join([*(x for x in here if x.strip() and x not in was), yours.strip("\n")]).strip("\n")
@@ -160,8 +161,8 @@ class Desk:
             if past:
                 job = past[0]["job"]
                 told = "\n".join(p.get("output", "") for p in past)
-                if any(self.owner.open(int(n))[0].state == "erased" for n in re.findall(r"^#(\d+) · ", told, re.M)):
-                    raise Refused("This job has read something that was erased since. Start a new one.")
+                if any(hands.closed(int(n)) for n in re.findall(r"^#(\d+) · ", told, re.M)):
+                    raise Refused("This job has read something that was erased or closed to it since. Start a new one.")
                 hands.saw(told)
                 job += ("\n\nThis job was stopped partway. What you had done is below. Go on from there, and don't do it again."
                         " A program without an output may or may not have been carried out, so look first.\n"
@@ -182,14 +183,16 @@ class Desk:
                     raise Refused(f"The job stopped at its limit, after {step} steps and {used:,} tokens. Go on with {path.stem}.")
                 results = []
                 for call in reply.calls:
-                    program = (call.arguments or {}).get("program", "")
+                    program = call.arguments.get("program") if isinstance(call.arguments, dict) else None
                     record(program=program)
                     results.append((call.id, hands.run(program)))
                     record(output=results[-1][1])
                 reply = chat.answer(results)
             record(ended=reply.stopped or "done", said=reply.text, tokens=used)
             self.write_pages()
-            return reply.text + (f"\n(The model was cut short: {reply.stopped})" if reply.stopped else "")
+            if reply.stopped:       # so that a check does not count its news as dealt with
+                raise Refused(f"The model was cut short: {reply.stopped}. {reply.text}")
+            return reply.text
 
     def check(self, model, now=None, **limits):
         """Ask the model to bring its pages and drafts up to date, if a file, the day or what they rest on
@@ -246,11 +249,14 @@ class Hands:
 
     def standing(self):
         """What the model begins with: its pages, a start of each draft that waits, and what changed under them."""
-        pages, drafts = [*self.desk.pages().values()], self.desk.drafts()
-        changes = {now.number: now for e in (*pages, *drafts) for _, now in self.desk.owner.why_held(e.number)}
+        numbers = lambda entries: [e.number for e in entries]
+        pages, drafts = self.sees(numbers(self.desk.pages().values())), self.sees(numbers(self.desk.drafts()))
+        changes = self.sees(dict.fromkeys(now.number for e in (*pages, *drafts) for _, now in self.desk.owner.why_held(e.number)))
+        listed = [e for e in drafts if e.state != "current" or e in drafts[-LISTED:]]
         text = (f"Your pages:\n{_all(pages) or 'None yet.'}\n\nDrafts that wait for the owner:\n"
-                + (_all(replace(e, text=e.text[len(DRAFT):][:160] + "…") for e in drafts) or "None.")
-                + ("\n\nWhat changed under those on hold:\n" + _all(changes.values()) if changes else ""))
+                + (_all(replace(e, text=e.text[len(DRAFT):][:160] + "…") for e in listed) or "None.")
+                + (f"\nand {len(drafts) - len(listed)} older ones, which find shows." if len(drafts) > len(listed) else "")
+                + ("\n\nWhat changed under those on hold:\n" + _all(changes) if changes else ""))
         self.saw(text)
         return text
 
@@ -265,11 +271,32 @@ class Hands:
             except agent_memory.NotFound:    # made up, or withdrawn since
                 pass
 
+    def sees(self, numbers):
+        """These entries as the assistant may see them, without those it may not. Through a session of its own,
+        so that it is not on record as opened."""
+        probe, found = self.memory.session(WHO), []
+        for n in numbers:
+            try:
+                found.append(probe.open(n)[0])
+            except agent_memory.NotFound:
+                pass
+        return found
+
+    def closed(self, number):
+        """Whether the assistant could read this once and may not any more."""
+        try:
+            state = self.owner_sees(number).state
+        except agent_memory.NotFound:       # there never was one
+            return False
+        return state != "withdrawn" and not self.sees([number])
+
     def owner_sees(self, number):
         return self.desk.owner.open(number)[0]
 
     def run(self, program):
         """Everything one program saves is saved together or not at all."""
+        if not isinstance(program, str):
+            return "NOTHING WAS SAVED. run takes one program, as text."
         said, notes = [], []
         self.notes = notes
         end = time.monotonic() + SECONDS + WAIT
@@ -319,7 +346,11 @@ class Hands:
         return self._save(text, uses, list(replaces))
 
     def draft(self, text, uses=None, replaces=None):
-        return self._save(DRAFT + text, uses, [] if replaces is None else [replaces], draft=True)
+        n = self._save(DRAFT + text, uses, [] if replaces is None else [replaces], draft=True)
+        changed = dict.fromkeys(now.number for _, now in self.desk.owner.unlisted_changes(n))
+        if found := self.sees(changed):     # the owner is not told, so its writer has to look
+            self.notes.append("Something you had read has changed, and this draft does not list it. Check it against:\n" + _all(found))
+        return n
 
     def page(self, name, text, uses=()):
         if not re.fullmatch(r"[\w -]{1,60}", name):

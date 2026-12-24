@@ -122,7 +122,7 @@ SCRIPT = """
 import re
 def NUMBER(words):
     for c in find(words).split("\\n#"):
-        if "from assistant · current" in c and "PAGE" not in c: return int(re.search(r"(\\d+)", c).group(1))
+        if "from leanagent · current" in c and "PAGE" not in c: return int(re.search(r"(\\d+)", c).group(1))
 def CHANGE(name, old, new, uses):
     for c in find("PAGE " + name, 100).split("\\n#"):
         if f"| PAGE {name}" in c and " replaced " not in c:

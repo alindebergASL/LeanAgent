@@ -1,6 +1,7 @@
 """What must hold whatever program the model writes, and the gaps that are known. python -m pytest smallest"""
 import pytest
 
+from leanagent.models import Reply
 from tests.scripted import Scripted
 
 from . import assistant
@@ -203,3 +204,74 @@ def test_gap_a_fact_kept_only_on_a_page(desk):
     do(desk, 'page("owed", "- Luis: Tuesday", [])', 'draft("Luis, by Tuesday please.", [int(find("owed Luis")[1:8])])',
        'page("owed", "- Luis: Thursday", [])')
     assert goes_out(desk, desk.drafts()[-1].number)
+
+
+# What an outside look found on 24 December 2026.
+
+def test_a_private_change_is_never_shown_to_the_model(desk):
+    fact = desk.owner.add("Brannock pays 4 a pallet.").number
+    do(desk, f'print(entry({fact}))\ndraft("Your rate is 4.", [{fact}])', f'page("rates", "Brannock: 4", [{fact}])')
+    desk.owner.add("Brannock pays 9, because of the DIVORCE.", [fact], labels=["private"])
+    model = Scripted([("run", {"program": "print(find('Brannock', 50))"})], "Done.")
+    desk.check(model)
+    assert "DIVORCE" not in str(model.requests) and "you may not see" in model.requests[0][2][0]
+    assert not goes_out(desk, desk.drafts()[-1].number)
+
+
+def test_a_job_does_not_go_on_with_what_was_closed_to_it(desk):
+    def broken(_):
+        raise ConnectionError
+    fact = desk.owner.add("Brannock pays 4 a pallet.").number
+    with pytest.raises(ConnectionError):
+        desk.work("Look.", Scripted([("run", {"program": f"print(entry({fact}), '\\n#5 · made up')"})], broken))
+    [path] = (desk.folder / "jobs").iterdir()
+    assert desk.work("", Scripted("Done."), name=path.stem) == "Done."
+    i = desk.memory._ids("select id from entry where number = ?", fact)[0]
+    desk.memory.db.execute("insert into limits(entry, label) values(?, 'private')", (i,))
+    with pytest.raises(Refused):
+        desk.work("", Scripted("Done."), name=path.stem)
+
+
+@pytest.mark.parametrize("edit", [
+    lambda text: "Ask about the rise\n" + text,                              # above the first line
+    lambda text: "Ask about the rise\n" + text.partition("\n")[2],           # in place of it
+    lambda text: text.replace(YOURS, "Ask about the rise"),
+    lambda text: text + "Ask about the rise"])
+def test_the_owners_words_are_kept_wherever_they_are_typed(desk, edit):
+    do(desk, 'page("agenda", "- Luis: Tuesday", [])')
+    path = desk.folder / "pages/agenda.md"
+    path.write_text(edit(path.read_text()))
+    for _ in range(2):
+        do(desk, 'page("agenda", "- Luis: Thursday", [])')
+        top, _, yours = path.read_text().partition(YOURS)
+        assert yours.strip() == "Ask about the rise" and "Luis: Thursday" in top and path.read_text().count("> Page") == 1
+
+
+def test_a_check_that_was_cut_short_is_done_again(desk):
+    with pytest.raises(Refused):
+        desk.check(Scripted(Reply("", (), "refusal", 10, "")))
+    assert desk.check(Scripted("Done.")) == "Done."
+
+
+@pytest.mark.parametrize("arguments", [None, {}, {"program": 5}, {"program": None}, "x"])
+def test_a_program_that_is_no_text_does_not_end_the_job(desk, arguments):
+    model = Scripted([("run", arguments)], "Done.")
+    desk.work("A job.", model)
+    assert "NOTHING WAS SAVED" in model.requests[-1][2][-1][0][1]
+
+
+def test_the_writer_is_told_of_a_change_it_had_not_seen(desk):
+    fact = desk.owner.add("Freight is 4.").number
+    def late(_):
+        desk.owner.add("Freight is 5.", [fact])
+        return [("run", {"program": 'draft("Freight is 4.", [])'})]
+    model = Scripted([("run", {"program": f"print(entry({fact}))"})], late, "Done.")
+    desk.work("A job.", model)
+    assert "has changed" in model.requests[-1][2][-1][0][1] and "| Freight is 5." in model.requests[-1][2][-1][0][1]
+
+
+def test_many_waiting_drafts_are_not_all_listed(desk):
+    do(desk, "for i in range(25): draft(f'Letter {i}', [])")
+    model = Scripted("Done.")
+    desk.work("A job.", model)
+    assert "and 5 older ones" in model.requests[0][2][0] and model.requests[0][2][0].count("| Letter") == 20

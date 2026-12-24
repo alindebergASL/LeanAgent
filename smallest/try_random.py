@@ -41,7 +41,7 @@ def main(seed, rounds):
                     have, old = [x for x in lines if x], desk.drafts()
                     if old and rng.random() < .5:
                         e = rng.choice(old)
-                        listed = [n for n in desk.owner.open(e.number)[0].rests_on if desk.owner.open(n)[0].author != "assistant"
+                        listed = [n for n in desk.owner.open(e.number)[0].rests_on if desk.owner.open(n)[0].author != "leanagent"
                                   or not desk.owner.open(n)[0].text.startswith(DRAFT)]
                         said.append(f"draft({e.text[len(DRAFT):]!r}, {listed}, replaces={e.number})")
                     elif have:
