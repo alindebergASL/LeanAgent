@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from importlib.resources import files
 
+from .code import TOOL
+
 INSTRUCTIONS = files(__package__).joinpath("instructions.txt").read_text(encoding="utf-8").strip()
 
 DRAFT = {
@@ -43,7 +45,7 @@ class Outcome:
 
 
 def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_000, files=None,
-         past=None, page="", keeper=None):
+         past=None, page="", keeper=None, code=None, programs=()):
     """Do one job.
 
     `model` starts a conversation (see models.py), `memory` is one job's session (see
@@ -51,8 +53,10 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     that goes to or comes from the model.
     `files` is the folder it may read, if any (see files.py). `past` is what a job that stopped
     partway had done: for each reply (raw, tokens, results), with None for results that were never
-    recorded, and `page` is the page it began with. The limits are for the whole job, so they count
-    what it used before. `keeper` looks after the agenda of a meeting, if any (see meeting.py).
+    recorded, `page` is the page it began with, and `programs` the entries its programs had come
+    across. The limits are for the whole job, so they count what it used before. `keeper` looks
+    after the agenda of a meeting, if any (see meeting.py). `code` runs the programs it writes, if
+    it may write any (see code.py).
     The rules reach the model from here, in every request. No tool can read or change them.
     """
     if steps < 1:
@@ -61,7 +65,8 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                           memory.instructions, *([files.INSTRUCTIONS] if files else []),
                           *(keeper.instructions if keeper else []),
                           f"Today is {today}.", *([RESUMED] if past is not None else [])])
-    tools = [*memory.tools, DRAFT, *(files.TOOLS if files else []), *(keeper.tools if keeper else [])]
+    tools = [*memory.tools, DRAFT, *(files.TOOLS if files else []), *(keeper.tools if keeper else []),
+             *([TOOL] if code else [])]
     # A job that goes on is sent the page it began with, since its past replies were about that.
     page = memory.page(today) if past is None else memory.page_again(page)
     record("start" if past is None else "resume", model=model.name, system=system, tools=tools, job=job,
@@ -69,6 +74,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
     # With the job and not with the rules: a model wrote what is on it.
     job = f"{page}\n\nThe job:\n{job}" if page else job
     conversation, saved, used, tried = model.start(system, tools), [], 0, {}
+    across = set(programs)     # the entries its programs came across
 
     def call(name, arguments):
         if not isinstance(arguments, dict):
@@ -86,6 +92,10 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                     " Save what you want to say about it without replaces.")
         if files and name in ("files", "read"):
             return files.run(name, arguments, lambda n: memory.run("open", {"number": n}))
+        if code and name == "code":
+            answer, found = code.run(arguments, memory)
+            across.update(found)
+            return answer
         if name != "draft":
             return memory.run(name, arguments)
         if (arguments.keys() - {"text", "replaces", "uses"} or not isinstance(text, str)
@@ -113,7 +123,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
         seen += [(c.name, answer) for c, (_, answer) in zip(reply.calls, results, strict=True)]
         ask, new, step = conversation.answer, results, step + 1
     if past:
-        memory.remember(seen)
+        memory.remember(seen, across)
     if not pending and (step >= steps or used >= tokens):
         raise ValueError(f"The job has already used {step} steps and {used:,} tokens. Allow it more.")
     for step in range(step + 1, max(steps, step + 1) + 1):
@@ -162,7 +172,7 @@ def work(job, model, memory, drafts, rules, today, record, steps=40, tokens=300_
                     drafts.add(number)
                     saved.append(number)
         _note(tried, reply.calls, results)
-        record("results", results=results)
+        record("results", results=results, **({"programs": sorted(across)} if across else {}))
         if step >= steps or used >= tokens:
             ended = "reached the step limit" if step >= steps else "reached the token limit"
             break

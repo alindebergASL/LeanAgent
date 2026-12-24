@@ -179,17 +179,20 @@ class Desk:
         self._catch_up()
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
         with self._record(name, again=True) as record:
-            start, past = record.events[0], []
+            start, past, programs = record.events[0], [], ()
             if start["model"] != model.name:
                 raise Refused(f"This job was begun with {start['model']}. Go on with that.")
+            if not limits.get("code") and "code" in [t["name"] for t in start["tools"]]:
+                raise Refused("This job was begun with --code. Go on with that.")
             for event in record.events:
                 if event["event"] == "reply":
                     past.append((event["raw"], event["tokens"], None))
                 if event["event"] == "results":
                     past[-1] = (*past[-1][:2], event["results"])
+                    programs = event.get("programs", programs)
             session = self.memory.session(name)
             return work(start["job"], model, session, self._drafts, rules, today or date.today().isoformat(),
-                        record, files=self.files, past=past, page=start.get("page", ""),
+                        record, files=self.files, past=past, page=start.get("page", ""), programs=programs,
                         keeper=self.meeting.keeper(name, session), **limits)
 
     @contextmanager

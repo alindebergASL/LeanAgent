@@ -12,8 +12,13 @@ A memory has:
                     `page(today)` is the page of open items as text, or "" without one, and
                     `rely(calls)` is told of the calls of a reply before they are carried out.
                     For going on with a job, `page_again(text)` gives back the page it began with, and
-                    `remember([(tool, answer), ...])` takes in what the model was already told. Both raise
-                    PermissionError if that includes something it may no longer see.
+                    `remember([(tool, answer), ...], numbers)` takes in what the model was already told
+                    and what its programs came across. Both raise PermissionError if that includes
+                    something it may no longer see.
+                    For a program of the model's, `every(words)` is what `find` gives, but with up
+                    to MOST matches, `peek(number)` is what `open` gives, and `shown(numbers,
+                    answer, room)` gives the changes among what it opened that its answer lacks,
+                    for the model to read.
   page(today)       for the owner: the same page, as text.
   tell(text)        for the owner: save something as the owner.
   marked(mark)      for the owner: the numbers of what the assistant saved that starts with
@@ -41,6 +46,8 @@ from . import page
 from .loop import NotSaved
 
 WHO = "leanagent"
+MOST = 1_000        # entries that `every` gives
+CUT = f"THERE MAY BE MORE. Only the best {MOST:,} are here."
 
 
 @dataclass(frozen=True)
@@ -98,7 +105,7 @@ class AgentMemory:
             self.memory.owner().allow(WHO)
 
     def session(self, job):
-        return _AgentMemorySession(self.memory, self.memory.session(WHO, job), self.items)
+        return _AgentMemorySession(self.memory, self.memory.session(WHO, job), self.items, job)
 
     def items(self):
         """What belongs on the page. An entry with a limit never does: whatever is on the page is
@@ -185,8 +192,8 @@ class _AgentMemorySession:
                                "Leave it out if you are not sure."}
             tool["input_schema"]["properties"]["page"] = page.FIELD
 
-    def __init__(self, memory, session, items):
-        self.memory = memory
+    def __init__(self, memory, session, items, job):
+        self.memory, self.job = memory, job
         self.session, self._items, self._shown = session, items, {}
         self.read = set()      # the numbers of what the model opened or saved in this job
 
@@ -250,10 +257,11 @@ class _AgentMemorySession:
                                              place.get("due", "")) + "\n" + text
         return arguments
 
-    def remember(self, seen):
+    def remember(self, seen, numbers=()):
         # What the job opened and saved is in the memory. Which changes its writer was shown is
         # not, so open those again: the words are the same, and the model is about to be sent them.
-        self._still_allowed({int(n) for _, answer in seen for n in re.findall(r"^#(\d+) · ", answer, re.M)})
+        self._still_allowed({int(n) for _, answer in seen for n in re.findall(r"^#(\d+) · ", answer, re.M)}
+                            | set(numbers))
         owner = self.memory.owner()
         for tool, answer in seen:
             for n in self._took_in(tool, answer):
@@ -278,6 +286,33 @@ class _AgentMemorySession:
             except agent_memory.NotFound:
                 raise PermissionError("This job has read something that was since erased or closed to it,"
                                       " so it cannot go on. Start a new job.") from None
+
+    def every(self, words):
+        found = self.session.find(str(words), count=MOST)
+        return "\n".join([*map(agent_memory.tools.show, found), *([CUT] if len(found) == MOST else [])])
+
+    def peek(self, number):
+        # Through a session of its own, so that it counts as opened by this job but not as read by
+        # the model: nobody knows what the program will print. Only a change that was read is known.
+        return agent_memory.run(self.memory.session(WHO, self.job), "open", {"number": number})
+
+    def shown(self, numbers, answer, room):
+        owner, said, left = self.memory.owner(), [], 0
+        for number in numbers:
+            entry, _ = owner.open(number)
+            if not entry.replaces and entry.state != "withdrawal":
+                continue
+            text = agent_memory.tools.show(entry)
+            if text not in answer:
+                if len(text) > room:
+                    left += 1
+                    continue
+                room -= len(text)
+                said.append(text)
+            self.run("open", {"number": number})
+        if left:
+            said.append(f"and {left} more. Open those yourself before you rely on them.")
+        return "\nThe program opened these, which changed an earlier entry:\n" + "\n".join(said) if said else ""
 
     @contextmanager
     def reply(self):
@@ -380,16 +415,20 @@ class PlainLog:
     def run(self, name, arguments):
         match name, arguments:
             case "find", {"words": str(words), **rest} if not rest:
-                wanted = _words(words) - COMMON or _words(words)
-                scored = [(len(wanted & _words(e["text"])), line, e)
-                          for line, e in enumerate(self._entries(), 1)]
-                best = sorted((s for s in scored if s[0]), reverse=True)[:10]   # then newest
-                return "\n".join(f"#{e['number']} · line {line} · {e['at'][:10]} · from {e['from']}\n"
-                                 + _barred(e["text"])
-                                 for _, line, e in best) or "Nothing found. Try other words."
+                return self.every(words, 10) or "Nothing found. Try other words."
             case "add", {"text": str(text), **rest} if text.strip() and not rest:
                 return f"Saved as #{self.save(text)}."
         return f"Not done. That is not how {name} is used."
+
+    def every(self, words, most=MOST):
+        wanted = _words(words) - COMMON or _words(words)
+        scored = [(len(wanted & _words(e["text"])), line, e)
+                  for line, e in enumerate(self._entries(), 1)]
+        best = sorted((s for s in scored if s[0]), reverse=True)[:most]   # then newest
+        found = "\n".join(f"#{e['number']} · line {line} · {e['at'][:10]} · from {e['from']}\n"
+                         + _barred(e["text"])
+                         for _, line, e in best)
+        return found + (f"\n{CUT}" if len(best) == MOST else "")
 
     def reply(self):
         return nullcontext()
@@ -406,8 +445,14 @@ class PlainLog:
     def missed(self, number):
         return ""
 
-    def remember(self, seen):
+    def remember(self, seen, numbers=()):
         pass
+
+    def peek(self, number):
+        return self.run("open", {"number": number})
+
+    def shown(self, numbers, answer, room):
+        return ""
 
     def draft(self, text, replaces=None, uses=None):
         if not text.strip():

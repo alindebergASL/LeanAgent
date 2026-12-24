@@ -109,6 +109,37 @@ begun with. Calls that may or may not have been carried out are made again, whic
 file or entry changed during the break, a draft from the old words waits. A job that read something since erased
 or closed to it can't go on. The limits on steps and tokens are for the whole job.
 
+## Let it write code
+
+```sh
+pip install -e '.[code]'
+leanagent desk work "What do the open invoices add up to?" --model claude:MODEL --code
+```
+
+With `--code`, on `work`, `check`, `watch` or `resume`, the assistant gets one more tool, `code`: it writes a short Python program that searches and
+reads memory, and gets back what the program prints. That suits work that is awkward one entry at a
+time, such as adding up sixty invoices. It is off unless you ask for it.
+
+The program runs in [Monty](https://github.com/pydantic/monty), a separate process with a Python made for code
+that a model wrote. It has no files, no network and no other programs. It is stopped after 5 seconds of its own
+work or at 100 MB, and only the first 10,000 characters it prints come back. It cannot save, withdraw or draft
+anything: the assistant does that afterwards, with the same tools and rules as always. What a program opens
+counts for the draft made from it, so that is held or warned about like any other, and a program that
+opens sixty entries can bring warnings about all sixty. But opening a correction in a program does not show
+that the assistant read it. So the corrections it opened are shown to the assistant under the program's output,
+and a draft goes on waiting for any that were not. A program reaches your files only as far as the assistant
+has read them into the memory. A job begun with `--code` also needs it to go on.
+
+## Keeping the memory in order
+
+The assistant is told to save an overview when a subject is spread over several entries, listing the facts it
+gathers. The facts stay as they are. When one changes, the overview goes on hold and says so itself. Merging
+the facts into one entry instead would put every draft that rests on them on hold, although nothing changed.
+
+For a meeting the agenda is that overview, so no other is saved.
+
+Both are new and have only been tried with scripted replies.
+
 ## What the model can't do
 
 - **Change your rules.** They are in a file no tool reaches, and the program puts them in every
@@ -119,8 +150,8 @@ or closed to it can't go on. The limits on steps and tokens are for the whole jo
 - **Send or approve.** There is no tool for it. Approval is a command you run, and it checks again
   that everything the draft rests on still stands.
 - **Reach the files.** It has no shell, and no file access except reading the one folder you name, if you
-  name one. It gets to the memory only through the memory's own commands, which is what makes the
-  memory's rules hold.
+  name one. A program it writes has none at all. It gets to the memory only through the memory's own
+  commands, which is what makes the memory's rules hold.
 - **Rewrite the record.** `desk/jobs/` keeps everything sent to and received from the model, enough to
   rebuild each request.
 

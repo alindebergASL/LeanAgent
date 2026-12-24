@@ -6,8 +6,10 @@ import sqlite3
 import sys
 import time
 import unicodedata
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 
+from .code import Code
 from .files import GONE, MARK as FILE, PART
 from .desk import Desk, Refused, ReviewFirst, still_said
 from .memories import MEMORIES
@@ -42,6 +44,8 @@ def _parser():
         sub.add_argument("--steps", type=int, default=40, help="most requests to the model")
         sub.add_argument("--tokens", type=int, default=300_000,
                          help="ask the model nothing more once this many are used")
+        sub.add_argument("--code", action="store_true",
+                         help="let it write small programs that read memory (needs the extra 'code')")
     commands.add_parser("drafts", help="read every draft and see whether it still stands")
     commands.add_parser("page", help="read the page of open items that the assistant always sees")
     sub = commands.add_parser("approve", help="approve one draft")
@@ -234,13 +238,14 @@ def _run(args):
                 model = choose(args.model, args.effort)
             except Exception as error:   # each provider raises its own kinds, such as no key
                 sys.exit(f"The model could not be used. {error}")
-            limits = {"steps": args.steps, "tokens": args.tokens}
-            if args.command == "watch":
-                desk.close()
-                return _watch(args.desk, model, args.every, **limits)
-            if args.command == "check":
-                return print(_visible(desk.meeting.check(model, datetime.now(), **limits).text))
-            done = getattr(desk, args.command)(args.job, model, **limits)
+            with Code() if args.code else nullcontext() as code:
+                limits = {"steps": args.steps, "tokens": args.tokens, "code": code}
+                if args.command == "watch":
+                    desk.close()
+                    return _watch(args.desk, model, args.every, **limits)
+                if args.command == "check":
+                    return print(_visible(desk.meeting.check(model, datetime.now(), **limits).text))
+                done = getattr(desk, args.command)(args.job, model, **limits)
             print(_visible(done.text))
             print(f"\nDrafts: {', '.join(f'#{n}' for n in done.drafts) or 'none'}"
                   f" · {done.tokens:,} tokens")
