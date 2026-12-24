@@ -88,8 +88,9 @@ class Meeting:
         """What looks after the agenda during one job, or None without a meeting. Only a check may
         write the agenda. In any other job this just keeps the owner's lines private."""
         if self.state:
-            self.session = session
-            checks = (self.state["job"] or {}).get("name") == name
+            self.session, job = session, self.state["job"] or {}
+            if checks := job.get("name") == name:
+                session.show(job.get("shown", ()))
             self.instructions, self.tools = ([INSTRUCTIONS], TOOLS) if checks else ([], [])
             return self
 
@@ -148,11 +149,11 @@ class Meeting:
     def number(self):
         """The number of the agenda that stands, or None. The memory knows it, whatever was cut short."""
         for number in reversed(self.desk.memory.marked(MARK + self.state["title"])):
-            if not self.desk.memory.look(number).state.startswith("replaced"):
+            if not self.desk.memory.glance(number).state.startswith("replaced"):
                 return number
 
     def text(self, number):
-        return self.desk.look(number).text.removeprefix(self.state["title"]).strip("\n")
+        return self.desk.memory.glance(number).text.removeprefix(MARK).removeprefix(self.state["title"]).strip("\n")
 
     def _on_disk(self):
         """The words in agenda.md without the lines at the top, or None if there is no such file."""
@@ -199,6 +200,8 @@ class Meeting:
         if name == "agenda" and not self.tools:
             raise ValueError("Only a check of the meeting can write the agenda.")
         if name != "agenda":
+            if name == "draft" and str(text).removeprefix(MARK).startswith(self.state["title"].strip("\n")):
+                raise ValueError("That begins with the heading of the agenda. Begin it in another way.")
             if isinstance(text, str):
                 said = " ".join(text.split())
                 if any(len(line) > 20 and " ".join(line.split()) in said for line in (*self.state["kept"], *self.state.get("private", ()))):
@@ -250,7 +253,7 @@ class Meeting:
     def _banner(self, number):
         s = self.state
         said = []
-        if number is not None and (look := self.desk.memory.look(number)).state != "current":
+        if number is not None and (look := self.desk.memory.glance(number)).state != "current":
             said.append("OUT OF DATE: something this rests on has changed.")
         if s["left"]:
             said.append("NOT EVERYTHING IS IN HERE: a check was given up.")
@@ -276,7 +279,7 @@ class Meeting:
         """What besides the files can call for work: no agenda, an edit that isn't in it, why it is on
         hold, and what is overdue."""
         number = self.number()
-        look = self.desk.memory.look(number) if number is not None else None
+        look = self.desk.memory.glance(number) if number is not None else None
         return {"agenda": number is not None, "unmerged": self._unmerged(number),
                 "held": look.state if look and look.state != "current" else "",
                 "late": [i.number for i in self.desk.memory.items()
@@ -344,7 +347,8 @@ class Meeting:
         sees, s = {"files": files, **self._standing(now.date())}, self.state
         if sees in (s["seen"], s["left"]):
             return None
-        news, fresh = [], []
+        news, fresh, number = [], [], self.number()
+        shown = [] if number is None else [number]
         for name in sorted(files.keys() | s["seen"]["files"].keys()):
             was, marks = s["seen"]["files"].get(name), files.get(name)
             if was == marks:
@@ -358,11 +362,15 @@ class Meeting:
             gone = len(set(was or ()) - set(marks))
             news.append(f"{name}: " + ("new" if was is None else "changed")
                         + (f", {gone} earlier part{'s' * (gone != 1)} changed or gone" if gone else ""))
-            if was is not None:
-                news += ["| " + line for p in found for line in p.split("\n")]
+            # Only what the memory has, so that whatever is written from it can list its number.
+            known, had = self.desk.files.known.get(name), self.desk.files.parts.get(name)
+            for p in found if known and was is not None else ():
+                if numbers := had.get(p) if had else [known[0]]:
+                    shown.append(numbers[-1])
+                    news += [f"#{numbers[-1]}", *("| " + line for line in p.split("\n"))]
         items = self.desk.memory.items()
         named = [i.number for i in items if page.mentioned(i, "\n".join(fresh)) and i.kind == "owed"]
-        return {"name": self.desk.new_name(), "files": files, "at": now.isoformat(), "news": news,
+        return {"name": self.desk.new_name(), "files": files, "shown": shown, "at": now.isoformat(), "news": news,
                 "items": [i.number for i in items], "named": named, "drafts": [*self.desk._drafts],
                 "text": self._words(sees, news, named, now)}
 
@@ -379,7 +387,7 @@ class Meeting:
                 said.append("These lines on earlier agendas were the owner's own, for those meetings. Leave them "
                             "off this one:\n" + _barred("\n".join(s["private"])))
         else:
-            said.append("The agenda now:\n" + _barred(self.text(number)))
+            said.append(f"The agenda now, #{number}. List that number in anything else you base on it:\n" + _barred(self.text(number)))
         if number is None and s["written"]:
             said.append("The owner has begun one:\n" + _barred(s["written"]))
         if s["kept"]:
@@ -389,13 +397,13 @@ class Meeting:
         if s.get("told"):
             said.append("What the owner was told last time:\n" + _barred(s["told"]))
         if news:
-            said.append("What is different in the files since the last check. Read a file before you rely on "
-                        "it:\n" + "\n".join(news))
+            said.append("What is different in the files since the last check. Each part shown has its number, "
+                        "to list in uses. Read a file before you rely on anything else in it:\n" + "\n".join(news))
         if named:
             said.append("The news names the people of these open items, so see whether it settles or moves them: "
                         + ", ".join(f"#{n}" for n in named) + ".")
         if sees["held"]:
-            said.append("The agenda is on hold until you have opened these changes and saved it again: "
+            said.append("The agenda is on hold until you save it again with these changes in uses. Open those you were not shown: "
                         + ", ".join(f"#{n}" for n in self._changes(number)) + ".")
         if late := set(sees["late"]) - set(s["seen"].get("late", ())):
             said.append("Overdue since the last check: " + ", ".join(f"#{n}" for n in sorted(late)) + ".")
@@ -438,8 +446,8 @@ class Meeting:
                         + "\n".join(f"#{q.number}, would replace {', '.join(f'#{w.number}' for w in q.was)}:\n"
                                     + _barred(q.text) for q in asked))
         agendas = self.desk.memory.marked(MARK + self.state["title"])
-        new = [(n, self.desk.look(n)) for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]
-        if new := [f"#{n} ({look.text.strip().split(chr(10))[0][:60]})" for n, look in new
+        new = [(n, self.desk.memory.glance(n)) for n in self.desk._drafts if n not in job["drafts"] and n not in agendas]
+        if new := [f"#{n} ({look.text.removeprefix(MARK).strip().split(chr(10))[0][:60]})" for n, look in new
                    if not look.state.startswith(("replaced", "withdrawn"))]:
             said.append("Drafts to read: " + ", ".join(new))
         return self._report("\n".join(said), always=True)
@@ -464,7 +472,7 @@ class Meeting:
             said.append("Different since then: " + ", ".join(differ) if differ else "No file is different since then")
         except OSError:
             said.append("The folder can't be reached now")
-        said.append("Agenda: " + (f"#{number} · {self.desk.memory.look(number).state} · {self.file}"
+        said.append("Agenda: " + (f"#{number} · {self.desk.memory.glance(number).state} · {self.file}"
                                   if number is not None else "none yet"))
         if s["job"]:
             said.append("A check is not finished")

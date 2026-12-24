@@ -146,6 +146,11 @@ class AgentMemory:
                 found.append((card.dated, card.number))
         return [number for _, number in sorted(found)]
 
+    def glance(self, number):
+        """Only the state and the text of an entry, without working out what changed under it."""
+        entry, _ = self.memory.owner().open(number)
+        return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text)
+
     def look(self, number):
         owner = self.memory.owner()
         entry, _ = owner.open(number)
@@ -215,31 +220,37 @@ class _AgentMemorySession:
 
     def page(self, today):
         text, shown = page.render(self._items(), today)
-        self._shown = {item.number: item for item in shown}
+        self._shown |= {item.number: item for item in shown}
         return text
 
     def page_again(self, text):
         numbers = [int(n) for n in re.findall(r"^\| #(\d+) · ", text, re.M)]
         self._still_allowed(numbers)
         entries = [self.memory.owner().open(n)[0] for n in numbers]
-        self._shown = {e.number: item for e in entries if (item := page.read(e.number, e.text))}
+        self._shown |= {e.number: item for e in entries if (item := page.read(e.number, e.text))}
         return text
 
+    def show(self, numbers):
+        """The words of these entries are in the job itself, with their numbers."""
+        self._shown |= dict.fromkeys(numbers)
+
     def rely(self, calls):
-        """The job has read the page without opening anything, so nothing would record what rests on
-        it. An item counts as opened once the job writes something that lists it or names its person.
+        """The job has read the page, and what else it was shown, without opening anything, so nothing
+        would record what rests on it. An entry counts as opened once the job writes something that
+        lists it or names its person, and all of them once a draft lists nothing at all.
         Not before: then every draft would rest on the whole page."""
         for name, arguments in calls:
             if name not in ("add", "draft", "agenda") or not isinstance(arguments, dict):
                 continue
             text, uses = str(arguments.get("text")), arguments.get("uses")
             for number, item in list(self._shown.items()):
-                if page.mentioned(item, text) or isinstance(uses, list) and number in uses:
+                if (item and page.mentioned(item, text) or isinstance(uses, list) and number in uses
+                        or name == "draft" and not uses):
                     del self._shown[number]
                     try:
                         self.session.open(number)
                     except agent_memory.NotFound:
-                        raise NotSaved(f"Nothing in this reply was saved or read. #{number} was on the page "
+                        raise NotSaved(f"Nothing in this reply was saved or read. #{number} was shown to you "
                                        "and has been withdrawn since, so check this against that.") from None
 
     def run(self, name, arguments):

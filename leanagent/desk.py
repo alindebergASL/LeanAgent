@@ -285,12 +285,17 @@ class Desk:
             return ""
 
     def answer(self, number, yes, text=None):
-        """Settle a question. Yes makes the new words yours, or your own `text` instead."""
+        """Settle a question. Yes makes the new words yours, or your own `text` instead. It also
+        closes any other question about that entry, so the newest has to come first."""
         try:
+            questions = self.memory.questions()
+            [q] = [q for q in questions if q.number == number] or [None]
+            if yes and q and (newer := [p.number for p in questions[questions.index(q) + 1:]
+                                        if {w.number for w in p.was} & {w.number for w in q.was}]):
+                raise Refused(f"#{newer[-1]} is a newer question about the same entry. Answer that first.")
             # Your own words for something on the page stay on the page.
-            [asked] = [q.text for q in self.memory.questions() if q.number == number] or [""]
-            if text is not None and page.read(number, asked) and not page.read(number, text):
-                text = asked.split("\n")[0] + "\n" + text
+            if text is not None and q and page.read(number, q.text) and not page.read(number, text):
+                text = q.text.split("\n")[0] + "\n" + text
             return self.memory.answer(number, yes, text)
         except (LookupError, PermissionError) as error:
             raise Refused(str(error)) from error

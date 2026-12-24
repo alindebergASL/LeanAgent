@@ -171,8 +171,11 @@ def asking(questions, desk="DESK"):
 
 
 def listing(drafts):
-    """What `drafts` prints: every draft with what it needs, then each change once."""
-    drafts = list(drafts)
+    """What `drafts` prints: every draft with what it needs, then each change once. Versions that
+    were replaced are only counted."""
+    every = list(drafts)
+    drafts = [(n, look) for n, look in every if not look.state.startswith("replaced")]
+    old = len(every) - len(drafts)
     kinds = [(look, (_once(look.changed), _once(look.unlisted))) for _, look in drafts]
     every = {(c.source, c.change): c for _, kind in kinds for changes in kind for c in changes}
     names, users, parts = {}, {}, []
@@ -193,6 +196,8 @@ def listing(drafts):
     if every:
         parts.append("\n".join(["WHAT CHANGED", *_changes(_together(every.values()), lambda c: (
             f"{names[c.change].capitalize()} · for {', '.join(users[c.change])}"))]))
+    if old:
+        parts.append(f"Not shown: {old} earlier version{'s' * (old != 1)} that a later draft replaced.")
     return "\n\n".join(parts)
 
 

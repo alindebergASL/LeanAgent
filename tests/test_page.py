@@ -67,15 +67,24 @@ class Page(DeskCase):
                 self.desk.approve(draft)
 
     def test_a_draft_stands_when_another_item_changes(self):
-        self.owe()
+        budget = self.owe()
         plan = self.owe("Felix Aurelio", text="The test plan.")
-        [draft] = self.do([("draft", {"text": "Your budget was due on 20 January, Luis."})]).drafts
+        [draft] = self.do([("draft", {"text": "Your budget was due on 20 January, Luis.", "uses": [budget]})]).drafts
         self.do([("add", {"text": "Done.", "replaces": [plan], "page": {"kind": "off"}})])
         self.desk.approve(draft)
 
-    def test_the_known_gap_a_draft_that_neither_lists_nor_names_goes_out_stale(self):
-        budget = self.owe()
-        [draft] = self.do([("draft", {"text": "The revised budget is due on 20 January.", "uses": []})]).drafts
+    def test_a_draft_that_lists_nothing_rests_on_the_whole_page(self):
+        for uses, stops in (({}, Refused), ({"uses": []}, ReviewFirst)):
+            budget = self.owe()
+            [draft] = self.do([("draft", {"text": "The revised budget is due on 20 January.", **uses})]).drafts
+            self.do([("add", {"text": "The budget.", "replaces": [budget], "page": {"kind": "off"}})])
+            with self.assertRaises(stops):
+                self.desk.approve(draft)
+
+    def test_the_known_gap_a_draft_that_lists_something_else_only_goes_out_stale(self):
+        budget, dock = self.owe(), self.desk.memory.tell("Dock 2 is open.")
+        [draft] = self.do([("open", {"number": dock})], [("draft", {
+            "text": "Dock 2. The revised budget is due on 20 January.", "uses": [dock]})]).drafts
         self.do([("add", {"text": "The budget.", "replaces": [budget], "page": {"kind": "off"}})])
         self.desk.approve(draft)
 
