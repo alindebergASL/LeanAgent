@@ -68,7 +68,9 @@ The assistant is told to save an overview when a subject is spread over several 
 gathers. The facts stay as they are. When one changes, the overview goes on hold and says so itself. Merging
 the facts into one entry instead would put every draft that rests on them on hold, although nothing changed.
 
-Both are new and have only been tried with scripted replies.
+In one pass of four made-up jobs, Claude Opus 5.6 used both well. It also redid an overview after it had written
+its drafts, which had the owner asked about both drafts for nothing, so it is now told to do that first. No
+model has run with that change yet.
 
 ## What the model can't do
 
