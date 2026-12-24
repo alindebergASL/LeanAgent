@@ -58,8 +58,11 @@ leanagent desk done NUMBER "It came."        # take something off the list yours
 ```
 
 - **The agenda is `desk/agenda.md`, and you can edit it.** Your lines stay word for word, and lines you take out
-  stay out: the program turns down any agenda that breaks this. Your lines are turned down in drafts and notes too,
-  if they are copied. Said in other words, they are not caught.
+  stay out: the program turns down any agenda that breaks this.
+- **Your own lines are private, but nothing guarantees that they stay so.** Every job is told which they are, also
+  those you took out since, and to keep them out of drafts, notes and the page. The program turns down a line of
+  more than 20 characters that is copied word for word. A shorter line, or the same thing in other words, depends
+  on the assistant, and no real model has been tested on it. Read a draft with that in mind.
 - **The model is asked only when something is different:** a file, an item that falls due, or a fact the agenda
   rests on. Otherwise a check is free.
 - If the folder can't be reached, you are told once, and `agenda.md` says when it was last checked. A folder that is
