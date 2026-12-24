@@ -40,8 +40,8 @@
 import json, sys
 sys.path.insert(0, "/app")
 from pathlib import Path
-from screen.demo.bakery import start
-screen = start(Path("/desk"), background=False)
+from screen.demo.week import start
+screen = start(Path("/week"), background=False)
 def run(action, given):
     try:
         return json.dumps(getattr(screen, action)(**json.loads(given)))

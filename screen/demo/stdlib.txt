@@ -68,6 +68,7 @@ copy.py
 copyreg.py
 dataclasses.py
 datetime.py
+difflib.py
 dis.py
 encodings/__init__.py
 encodings/aliases.py
@@ -75,6 +76,7 @@ encodings/ascii.py
 encodings/cp437.py
 encodings/latin_1.py
 encodings/utf_8.py
+encodings/utf_8_sig.py
 enum.py
 fnmatch.py
 functools.py
@@ -116,7 +118,9 @@ operator.py
 os.py
 pathlib/__init__.py
 pathlib/_os.py
+pkgutil.py
 posixpath.py
+pprint.py
 pyodide/__init__.py
 pyodide/_package_loader.py
 pyodide/_state.py
@@ -153,6 +157,16 @@ tokenize.py
 traceback.py
 types.py
 typing.py
+unittest/__init__.py
+unittest/case.py
+unittest/loader.py
+unittest/main.py
+unittest/mock.py
+unittest/result.py
+unittest/runner.py
+unittest/signals.py
+unittest/suite.py
+unittest/util.py
 warnings.py
 weakref.py
 zipfile/__init__.py

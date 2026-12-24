@@ -11,14 +11,16 @@ html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);
 font:16px/1.5 system-ui,-apple-system,sans-serif;overflow-wrap:break-word}
 main{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-top:env(safe-area-inset-top)}
-section,#say,nav,#note{width:100%;max-width:680px;margin-inline:auto}
+section,#say,nav,#top>*{width:100%;max-width:680px;margin-inline:auto}
 section{padding:16px}
 #talk{display:flex;flex-direction:column;gap:10px}
 h1{font-size:28px;line-height:1.1;margin:4px 0 14px}
 h2{font-size:17px;margin:0 0 8px}
 p{margin:0}
-#note{padding:calc(8px + env(safe-area-inset-top)) 16px 8px;font-size:14px;color:var(--dim);border-bottom:1px solid var(--line)}
-#note~main{padding-top:0}
+#top{padding:calc(8px + env(safe-area-inset-top)) 16px 10px;font-size:14px;color:var(--dim);border-bottom:1px solid var(--line)}
+#top button{margin-top:6px;text-align:start;display:block}
+#top~main{padding-top:0}
+#trouble{padding:10px 16px;background:var(--stopbg);color:var(--stop)}
 button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:10px;cursor:pointer;
 border:1px solid var(--line);background:var(--bg);color:var(--main)}
 form button{flex:none}
@@ -31,10 +33,17 @@ border-radius:10px;background:var(--bg);color:var(--ink);resize:none}
 .said.owner{align-self:flex-end;background:var(--main);color:var(--on)}
 .said button{display:block;margin-top:8px}
 .said.bad{background:var(--stopbg);color:var(--stop)}
+.when{font-size:14px;color:var(--dim)}
+.wrong{padding:10px 14px;border-radius:12px;background:var(--stopbg);color:var(--stop);margin:10px 0}
+.agenda{margin:14px 0;border:1px solid var(--line);border-radius:14px;padding:6px 14px}
+.agenda p{padding:8px 0;white-space:pre-wrap}.agenda p+p{border-top:1px solid var(--line)}
+.agenda small{display:block;color:var(--main);font-size:14px}
+h2{margin-top:22px}
+.late{color:var(--stop);font-weight:650}.today{color:var(--look);font-weight:650}
 .draft{border:1px solid var(--line);border-radius:14px;margin-bottom:16px;overflow:hidden}
 .draft>p:first-child{padding:9px 14px;font-weight:650}
 .hold>p:first-child{background:var(--stopbg);color:var(--stop)}
-.check>p:first-child{background:var(--lookbg);color:var(--look)}
+.ask>p:first-child{background:var(--lookbg);color:var(--look)}
 .ready>p:first-child{background:var(--soft)}
 .done>p:first-child{background:var(--goodbg);color:var(--good)}
 .old>p:first-child{color:var(--dim)}
@@ -59,6 +68,7 @@ summary::before{content:"›";margin-right:8px;font-size:20px}details[open]>summ
 nav{display:flex;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;border-radius:0;min-height:52px;color:var(--dim);background:none}
 nav button[aria-current]{color:var(--main);box-shadow:inset 0 3px var(--main)}
+nav button{padding-inline:4px}
 nav b{margin-left:6px;padding:1px 8px;border-radius:99px;background:var(--stop);color:var(--bg);font-size:14px}
 dialog{width:min(100%,680px);max-width:none;max-height:92%;margin:auto auto 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));
 border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);overflow-y:auto}
@@ -66,6 +76,7 @@ dialog::backdrop{background:#0008}
 dialog h1{font-size:24px}
 dialog label{display:block;font-weight:600;margin:14px 0 6px}
 .sheet{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:6px}
-#toast{position:fixed;left:16px;right:16px;bottom:calc(130px + env(safe-area-inset-bottom));margin:auto;max-width:480px;
+#toast{position:fixed;left:16px;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));margin:auto;max-width:480px;
 padding:11px 16px;border-radius:12px;background:var(--ink);color:var(--bg);text-align:center;pointer-events:none}
 #toast:empty{display:none}
+.in>:first-child{margin-top:0}

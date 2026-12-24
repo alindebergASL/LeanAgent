@@ -15,10 +15,9 @@ import leanagent
 HERE = Path(__file__).parent
 STATIC = HERE.parent / "static"
 ENGINE = ("pyodide.js", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json")
-NOTE = ("Demo: made-up data, scripted assistant. Reload to start over.")
-ABOUT = ("A working demo of a phone screen for an assistant that writes drafts. Chat with a scripted "
-         "stand-in, approve or redo drafts, and correct the facts behind them. All data is made up. "
-         "Plain app layout with Chat, Drafts and Facts tabs.")
+ABOUT = ("A working demo of a phone screen for an assistant that keeps the agenda of a meeting. Play the owner "
+         "through a made-up week: read and edit the agenda, chat, answer questions about changed facts, and approve "
+         "or redo drafts. The assistant is scripted. Plain app layout with Meeting, Chat, For you and Facts tabs.")
 
 # The SQLite in Pyodide is 3.39, and Agent Memory asks for 3.42 so that erasing also wipes the search
 # index. The demo cannot erase, so only its copy goes without. Never do this to a real memory.
@@ -32,6 +31,8 @@ def sources():
     for root in (Path(agent_memory.__file__).parent, Path(leanagent.__file__).parent, HERE.parent):
         for path in sorted([*root.rglob("*.py"), *root.rglob("*.txt")]):
             files[str(path.relative_to(root.parent))] = path.read_text(encoding="utf-8")
+    for name in ("experiments/__init__.py", "experiments/meeting_week.py", "tests/__init__.py", "tests/scripted.py"):
+        files[name] = (HERE.parents[1] / name).read_text(encoding="utf-8")      # the week itself
     store = files["agent_memory/store.py"]
     for was, now in OLD_SQLITE:
         if store.count(was) != 1:
@@ -58,7 +59,6 @@ def build(folder, pyodide):
     page = (STATIC / "index.html").read_text(encoding="utf-8")
     for was, now in (
             ("</title>", f'</title>\n<meta name="claude:search" content="{ABOUT}">'),
-            ('<p id="note" hidden></p>', f'<p id="note">{NOTE}</p>'),
             ('<div id="talk"></div>', '<div id="talk"><p class="dim" id="wait">Starting. The first time, this '
                                       'downloads about 5 MB.</p></div>'),
             ('<script src="app.js"></script>', '<script src="app.js" data-demo></script>\n<script src="demo.js"></script>')):

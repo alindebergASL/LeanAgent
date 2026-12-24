@@ -7,10 +7,12 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<p id="note" hidden></p>
+<header id="top" hidden></header>
+<p id="trouble" role="status" hidden></p>
 <main>
+  <section id="meeting" aria-label="Meeting" hidden></section>
   <section id="chat" aria-label="Chat"><div id="talk"></div></section>
-  <section id="drafts" aria-label="Drafts" hidden></section>
+  <section id="yours" aria-label="For you" hidden></section>
   <section id="facts" aria-label="Facts" hidden>
     <h1>Facts</h1>
     <form id="find"><input id="words" type="search" placeholder="Search everything it knows" aria-label="Search"
@@ -18,10 +20,10 @@
     <div id="known"></div>
   </section>
 </main>
-<form id="say"><textarea id="message" rows="1" placeholder="Ask, or say “make it shorter”" aria-label="Message"></textarea>
+<form id="say" hidden><textarea id="message" rows="1" placeholder="Ask, or say “make it shorter”" aria-label="Message"></textarea>
   <button>Send</button></form>
-<nav><button data-tab="chat">Chat</button><button data-tab="drafts">Drafts<b id="count" hidden></b></button>
-  <button data-tab="facts">Facts</button></nav>
+<nav><button data-tab="meeting" hidden>Meeting</button><button data-tab="chat">Chat</button>
+  <button data-tab="yours">For you<b id="count" hidden></b></button><button data-tab="facts">Facts</button></nav>
 <dialog id="sheet"></dialog>
 <p id="toast" role="status"></p>
 <script src="app.js"></script>
