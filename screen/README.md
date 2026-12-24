@@ -37,8 +37,9 @@ PYODIDE` makes a copy of the demo that needs no server: the page runs the same P
 - **Some held drafts should die, not be redone.** A reminder is pointless once the figures arrive. Redoing was
   the only way out before "Not needed".
 - **When the folder is away, no draft can be shown or approved**, even one that uses no file. The page says so.
-- **A phone adds its own mistake: the second tap.** When an approved draft moved away, the next draft's Approve
-  button could slide under the same finger. The list stays in place, and the second button wakes up after a second.
+- **A phone adds its own mistake: the second tap.** When an answered question went away, the draft below slid up, and
+  a double tap on "Yes, it changed" approved it unread, or threw it away. Guarding single buttons missed this. Now
+  every button waits a second after anything moves, apart from the tabs and Send.
 - **Follow-ups need the chat, and the chat is not a source.** The last ten messages go along with each new one, and
   the model decides what "make it shorter" means. A model that copies a price from the chat and lists no fact gets
   no hold, so the page says when a draft lists none. There is a test that shows this gap.

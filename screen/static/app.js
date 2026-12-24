@@ -36,6 +36,21 @@
     } finally { going = false; }
   }
 
+  // When anything moves, a second tap can land on a button that was not there for the first one. So
+  // for a second after a change every button waits, and looks it, apart from the tabs and Send.
+  let settling;
+  function moved() {
+    clearTimeout(settling);
+    document.body.classList.add('settling');
+    settling = setTimeout(() => document.body.classList.remove('settling'), 1000);
+  }
+  document.addEventListener('click', e => {
+    if (!document.body.classList.contains('settling') || !e.target.closest('button, summary') || e.target.closest('nav, #say')) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  $('sheet').addEventListener('close', moved);
+
   function toast(text) {
     clearTimeout(toasting);
     // A dialog covers everything outside it, so the words have to be in there with it.
@@ -45,6 +60,7 @@
   }
 
   function open(name, number) {
+    moved();
     tab = name;
     $('toast').textContent = '';
     if (name === 'yours' && now) { order = []; drawYours(); }
@@ -58,6 +74,7 @@
   }
 
   function show(state) {
+    const before = document.querySelector('main').innerHTML;
     const news = !now || state.chat.length !== now.chat.length || state.busy !== now.busy;
     now = state;
     $('trouble').hidden = !state.trouble;
@@ -68,6 +85,7 @@
     if (news) drawChat();
     drawYours();
     if (!$('words').value) drawFacts(state.facts, ABOUT);
+    if (document.querySelector('main').innerHTML !== before) moved();
     clearTimeout(timer);
     if (state.busy) timer = setTimeout(refresh, 1500);
   }
@@ -240,7 +258,6 @@
   }
 
   // The second step. The code stands for this draft with exactly the questions shown here.
-  // The button that approves wakes up late, so that a second tap cannot reach it.
   function review(d) {
     const anyway = button('Approve it as it is', async () => {
       const got = await act('approve', {number: d.number, code: d.code});
@@ -248,14 +265,13 @@
       if (got.review) { toast('There is a new question. Look again.'); return review(got.review); }
       $('sheet').close(); toast('Approved as it is. Nothing was sent.');
     });
-    anyway.disabled = true;
-    setTimeout(() => anyway.disabled = false, 1000);
     sheet('Answer this first?', h('p', {}, 'Whether this draft is right depends on your answer.'), d.asked.map(question),
       h('h2', {}, 'The whole draft'), h('div', {className: 'sheet'}, words(d)),
       h('div', {className: 'row'}, anyway, button('Not now', () => $('sheet').close())));
   }
 
   function sheet(name, ...inside) {
+    moved();
     $('sheet').replaceChildren(h('h1', {}, name), ...inside.flat());
     if (!$('sheet').open) $('sheet').showModal();
     $('sheet').scrollTop = 0;
@@ -293,7 +309,10 @@
     const text = $('message').value;
     if (text.trim() && await act('say', {text})) $('message').value = '';
   };
-  for (const b of document.querySelectorAll('nav button')) b.onclick = () => open(b.dataset.tab);
+  for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+    open(b.dataset.tab);
+    document.body.classList.remove('settling');     // the finger is on the tabs, which stay where they are
+  };
   // A phone puts the page to sleep, so look again when it comes back.
   document.addEventListener('visibilitychange', () => document.hidden || now && refresh());
 
