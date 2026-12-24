@@ -251,6 +251,25 @@ class KeepingOrder(DeskCase):
         self._tidy(replaces=[self.fee, self.contact])
         self.assertIn("on hold", self.desk.look(self.quote).state)
 
+    def _warnings(self, together):
+        """How many the owner gets about a note to Petra, once the fee has changed and the overview was redone."""
+        overview = self._tidy()
+        fee = self.desk.memory.memory.owner().add("Halvorsen: the freight fee is 5", [self.fee]).number
+        redo = ("add", {"text": "Halvorsen: freight fee 5, contact Petra Lind",
+                        "uses": [fee, self.contact], "replaces": [overview]})
+        draft = ("draft", {"text": "Dear Petra Lind", "uses": [self.contact]})
+        model = Scripted([("open", {"number": overview}), ("open", {"number": fee})],
+                         *([[draft, redo]] if together else [[redo], [draft]]), "Done.")
+        [note] = self.desk.work("Write to Petra.", model).drafts
+        return len(self.desk.look(note).unlisted)
+
+    def test_an_overview_redone_before_the_drafts_warns_nobody(self):
+        self.assertEqual(0, self._warnings(together=False))
+
+    def test_an_overview_redone_beside_a_draft_warns_the_owner(self):
+        """About nothing but the assistant's own tidying. So the instructions say to redo it first."""
+        self.assertEqual(1, self._warnings(together=True))
+
     def test_an_overview_says_itself_that_it_is_out_of_date(self):
         overview = self._tidy()
         self.desk.work("The fee is 5.", Scripted(

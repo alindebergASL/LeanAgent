@@ -138,7 +138,9 @@ the facts into one entry instead would put every draft that rests on them on hol
 
 For a meeting the agenda is that overview, so no other is saved.
 
-Both are new and have only been tried with scripted replies.
+In one pass of four made-up jobs, Claude Opus 5.6 used both well. It also redid an overview after it had written
+its drafts, which had the owner asked about both drafts for nothing, so it is now told to do that first. No
+model has run with that change yet, nor with programs or overviews together with files and a meeting.
 
 ## What the model can't do
 
