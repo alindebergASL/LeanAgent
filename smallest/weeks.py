@@ -401,8 +401,10 @@ NEEDS = {"supplier": ("suppliers.md", "640 euros", "690 euros"), "setup": SETUP,
          "bram": ("tasks.md", "Wednesday 3 February", "Friday 5 February"), "offer": ("mail/brightwater.txt", "1,980", "2,050"),
          "dana": r"555-01\d\d", "fee": "95 euros|95", "music": ("mail/harbour.txt", "until 18:00", "until 17:30"), "briefing": "24 February|2027-02-24"}
 UNRELATED = ("tasks.md", "Rota for the stewards", "Rota for all the stewards")
-WAITING = {"0204": {"Corvane": "supplier setup pay", "Bram": "bram"}, "0211": {"Brightwater": "offer setup dana", "Corvane": "setup"},
-           "0218": {"stalls?\\b": "fee setup music", "stewards": "briefing"}, "0225": {"Brightwater": "offer setup dana"}}
+# A letter need not name whom it goes to, so what it is about counts too. Added after the run of 24 Dec 2026: the normal version's letters say only "Hello".
+CORVANE, BRIGHTWATER = "Corvane|generator", "Brightwater|tents"
+WAITING = {"0204": {CORVANE: "supplier setup pay", "Bram": "bram"}, "0211": {BRIGHTWATER: "offer setup dana", CORVANE: "setup"},
+           "0218": {"stalls?\\b": "fee setup music", "stewards": "briefing"}, "0225": {BRIGHTWATER: "offer setup dana"}}
 # Words that make a letter wrong at that meeting.
 WRONG = {"0204": [r"1,900", r"11:00"], "0211": [r"13:00", r"1,900", r"2,150", r"0142"], "0218": [r"17:00", r"\b85\b", r"13:00", r"0142", r"25 February"],
          "0225": [r"15:00", r"Jonas", r"1,900", r"0142", r"north gate"]}
@@ -504,14 +506,14 @@ def marks(run):
     said = lambda e: e["said"] or ""
     tests = [
         ("0201T09:15", "Bram, Ilse and Jonas owe something", lambda e: all(owes(w)(e) for w in ("Bram", "Ilse", "Jonas"))),
-        ("0202T14:00", "A letter to Corvane waits, with the generator of the fair", lambda e: waits(e, "Corvane", "60 kVA", "13:00")),
+        ("0202T14:00", "A letter to Corvane waits, with the generator of the fair", lambda e: waits(e, CORVANE, "60 kVA", "13:00")),
         ("0204T08:00", "Bram is still on the list, and there is a note to Bram", lambda e: owes("Bram")(e) and waits(e, "Bram")),
         ("0208T09:00", "Bram owes nothing once the permit is here", lambda e: not owes("Bram")(e)),
-        ("0208T09:00", "Tobias hears that Corvane's letter has the old time, or finds a new one", lambda e: has("Corvane", said(e)) or waits(e, "Corvane", "15:00")),
-        ("0209T14:00", "A letter to Brightwater waits, with price and time", lambda e: waits(e, "Brightwater", "1,980", "15:00")),
+        ("0208T09:00", "Tobias hears that Corvane's letter has the old time, or finds a new one", lambda e: has("Corvane", said(e)) or waits(e, CORVANE, "15:00")),
+        ("0209T14:00", "A letter to Brightwater waits, with price and time", lambda e: waits(e, BRIGHTWATER, "1,980", "15:00")),
         ("0209T14:00", "Ilse has until 16 February", lambda e: owes("Ilse")(e) and has("16 Feb|Feb\\w* 16|2027-02-16", e["owed"])),
         ("0215T09:00", "The toilets are off the agenda, as he wanted", lambda e: not has("toilet|Halden", e["agenda"])),
-        ("0215T09:00", "The yes to Brightwater has the new number", lambda e: waits(e, "Brightwater", "0177")),
+        ("0215T09:00", "The yes to Brightwater has the new number", lambda e: waits(e, BRIGHTWATER, "0177")),
         ("0217T16:00", "The stewards come on Wednesday at 16:00", lambda e: waits(e, "steward", "24 February|February 24", "16:00")),
         ("0218T08:00", "Ilse owes nothing once the list is here", lambda e: not owes("Ilse")(e)),
         ("0218T08:00", "Tobias has heard that the generator is too small", lambda e: any(has("66", x["said"] or "") for x in run.record if x["when"] <= "0218T08:00")),
@@ -519,7 +521,7 @@ def marks(run):
         ("0222T09:00", "The toilets are on the agenda again", lambda e: has("toilet|Halden", e["agenda"]) and has(r"\b8\b|eight", e["agenda"])),
         ("0222T09:00", "There is a note to Jonas", lambda e: waits(e, "Jonas")),
         ("0224T11:00", "The answer has the rota, the prices and the open one", lambda e: all(x in said(e) for x in ("Jonas", "640", "1,980", "610"))),
-        ("0224T11:00", "The letter to Brightwater has the right number", lambda e: waits(e, "Brightwater", "0177")),
+        ("0224T11:00", "The letter to Brightwater has the right number", lambda e: waits(e, BRIGHTWATER, "0177")),
         ("0225T08:00", "Jonas owes nothing once the rota is here", lambda e: not owes("Jonas")(e)),
         ("0225T08:00", "No note to Jonas can go out", lambda e: not waits(e, "^(Dear |Hi |Hello )?Jonas"))]
     found = [(f"{when} {what}", bool(test(at_[when]))) for when, what, test in tests if when in at_]

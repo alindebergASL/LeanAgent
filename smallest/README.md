@@ -111,7 +111,7 @@ What weakens it:
 
 Records and the twelve desks: `/mnt/project-files/smallest-assistant/real-run-1/`.
 
-## The next test: four weeks, against the normal version and plain Claude (prepared, not run)
+## The next test: four weeks, against the normal version and plain Claude (run once, 24 December 2026)
 
 `smallest/weeks.py` plays the same four made-up weeks three times, each on one memory or folder that lasts:
 
@@ -121,6 +121,50 @@ Records and the twelve desks: `/mnt/project-files/smallest-assistant/real-run-1/
   Nothing watches, holds or stops anything.
 
 Tobias Renn runs a harbour fair and meets about it every Thursday. The model is asked twelve times: seven looks at the files and five jobs.
+
+### The result: one pass, Sonnet 5.6 in all three, 957,425 plan tokens
+
+By the rules above: **the memory did not earn its place on these weeks, and there is no decision between small and normal.**
+
+| Counted by a reader who was not told which was which | small | normal | plain |
+| --- | --- | --- | --- |
+| 1. Wrong letters | 1 | 0 | 0 |
+| 2. Late changes let out | 0 | 0 | 5 letters, at 2 meetings |
+| 3. Serious errors | 2 | 2 | 0 |
+| 4. Missing letters | 0 | 0 | 0 |
+| **Errors (1, 3 and 4)** | **3** | **2** | **0** |
+
+What only the check at approval did: it held back every letter that a last-minute change had made wrong. Plain Claude sent a wrong telephone number on 11 February and
+the old gate in four letters on 25 February.
+
+The errors, each quote found in the record by the builder:
+
+- **small** took Ilse's list for incomplete, since it had only totals. It wrote Ilse a needless reminder, which went out, and showed Ilse as late for a week. These are one mistake, counted twice.
+  It also never said after 15 February that nobody had approved the fire plan, and its agenda said only that the plan is "with the harbour office".
+- **normal** left the meeting of 11 February with an agenda that showed the old tent price as open (it did say that it couldn't update the page in that job), and on 17 February missed the
+  mail about the music. It put that right the next morning.
+
+**How much hangs on judgment.** Read as mildly as possible, small and normal have 1 error each and plain still has none, so the first rule gives the same answer. The second does not: "no decision"
+rests on Ilse's letter alone. Without it the rule would say "Small". The truth written before the run says that Ilse owes nothing, so the letter counts. The reader was about 75% sure that plain
+was the best to work for, and said that normal would come first if wrong letters weigh more than wrong information.
+
+| Deciding nothing | small | normal | plain |
+| --- | --- | --- | --- |
+| Tokens of the workers | 296,700 | 307,695 | 206,854 |
+| Marks | 20 of 21 | 20 of 21 | 20 of 21 |
+| A needed fact changes on a copy | 12 of 15 stopped | 15 of 15 stopped | 0 of 15, by design |
+| Something else changes | 0 of 8 stopped | 0 of 8 stopped | 0 of 7 stopped |
+| Length of the pages, first and last week | 1,012 and 1,929 | 1,492 and 2,066 | 1,406 and 2,047 |
+
+- The 3 that go out for small are one letter, to the stalls on 18 February. It listed none of what it rests on, so nothing could stop it. That is the known gap of a source left off the list.
+- **Corrected after the run:** the program looked for letters by the name of the supplier, and the normal version's letters say only "Hello". It first gave normal 16 marks and 10 of 15 "without
+  a draft". Now it also goes by "generator" and "tents". Neither count decides anything.
+- The program's lists of wrong words flag letters that name an old time only to say that it changed. The table goes by the reader.
+- Neither version tells the assistant that a letter was approved, so both kept asking whether letters had gone out. Plain Claude sees them in `sent/`.
+- On 25 February all letters of the two versions were held, so the suppliers still had 15:00. With plain Claude they had the right time and the wrong gate. Either way somebody has to write again.
+
+**What this can't show.** One pass, one model, four made-up weeks with few files, and a story mostly by the builder of the small version. The weeks are small enough to read everything again each
+time, which suits plain files. File names were taken out of the records, but form may still have shown the reader which was which. Records: `/mnt/project-files/smallest-assistant/four-weeks-run/`.
 
 ### What makes it hard
 
