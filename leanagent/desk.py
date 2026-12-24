@@ -23,7 +23,7 @@ class ReviewFirst(Refused):
     def __init__(self, number, look, code):
         self.number, self.look, self.code = number, look, code
         super().__init__(f"Not approved yet. #{number} may be out of date: something the assistant had read"
-                         " has changed. Look at the change first.")
+                         " has changed or may have. Look at that first.")
 
 
 FIGURE = re.compile(r"\d+(?:[.,:/-]\d+)*")
@@ -159,12 +159,31 @@ class Desk:
         return replace(look, text=text, unlisted=tuple(sorted(
             look.unlisted, key=lambda c: not still_said(text, c))))
 
+    def questions(self):
+        """The changes to your own entries that the assistant asks you to confirm, each with
+        what you had told it in that job."""
+        return [(q, self._told(q.job)) for q in self.memory.questions()]
+
+    def _told(self, job):
+        try:
+            with open(self.folder / "jobs" / f"{job}.jsonl", encoding="utf-8") as f:
+                return json.loads(f.readline())["job"]
+        except (OSError, ValueError, KeyError):
+            return ""
+
+    def answer(self, number, yes, text=None):
+        """Settle a question. Yes makes the new words yours, or your own `text` instead."""
+        try:
+            return self.memory.answer(number, yes, text)
+        except (LookupError, PermissionError) as error:
+            raise Refused(str(error)) from error
+
     def _approved(self, number):
         return self.folder / "approved" / f"{number}.txt"
 
     def approve(self, number, reviewed=None):
         """Copy a draft into approved/, if everything it rests on still stands. If something
-        else its writer had read has changed, raises ReviewFirst and writes nothing, until it is
+        else its writer had read has changed, or an open question decides whether it stands, raises ReviewFirst and writes nothing, until it is
         called with the code from that. A new change makes a new code.
 
         Entries are never edited, so its number stands for exactly the words the owner read.
@@ -178,7 +197,7 @@ class Desk:
         try:
             look = self.look(number)
             with self.memory.release(number, look) as text:
-                if look.unlisted and reviewed != (code := _code(number, look.unlisted)):
+                if (look.unlisted or look.asked) and reviewed != (code := _code(number, look)):
                     raise ReviewFirst(number, look, code)
                 if look.unlisted:
                     self._reviewed.add(number, [c.shown for c in look.unlisted])
@@ -190,6 +209,7 @@ class Desk:
         return path
 
 
-def _code(number, changes):
-    """Short, the same every time, and different for any other draft or set of changes."""
-    return hashlib.sha256(repr((number, sorted(c.shown for c in changes))).encode()).hexdigest()[:6]
+def _code(number, look):
+    """Short, the same every time, and different for any other draft, set of changes or questions."""
+    seen = number, sorted(c.shown for c in look.unlisted), sorted(q.number for q in look.asked)
+    return hashlib.sha256(repr(seen).encode()).hexdigest()[:6]

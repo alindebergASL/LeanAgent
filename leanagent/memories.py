@@ -18,6 +18,10 @@ A memory has:
                     or PermissionError if the draft should not be used, or if what stands for
                     anything it had read and did not list has changed since that Look. Nothing
                     in the memory changes until the block ends.
+  questions()       for the owner: the changes to the owner's own entries that the assistant asks
+                    them to confirm. Each has `number`, `text`, `was` (entries) and `job`.
+  answer(number, yes, text)
+                    for the owner: settle one. `text` is the owner's own wording, if any.
 """
 import copy
 import json
@@ -73,10 +77,11 @@ class Look:
     rests_on: tuple = ()   # the entries it was based on
     changed: tuple = ()    # if it is on hold: a Change for each source that changed
     unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
+    asked: tuple = ()      # open questions whose answer decides whether it still stands
 
 
 def _shown(look):
-    return look.state, sorted(c.shown for c in look.unlisted)
+    return look.state, sorted(c.shown for c in look.unlisted), [q.number for q in look.asked]
 
 
 class AgentMemory:
@@ -91,7 +96,13 @@ class AgentMemory:
             self.memory.owner().allow(WHO)
 
     def session(self, job):
-        return _AgentMemorySession(self.memory.session(WHO, job))
+        return _AgentMemorySession(self.memory.session(WHO, job, asks=True))
+
+    def questions(self):
+        return self.memory.owner().questions()
+
+    def answer(self, number, yes, text=None):
+        return self.memory.owner().answer(number, yes, text)
 
     def tell(self, text):
         return self.memory.owner().add(text).number
@@ -114,7 +125,8 @@ class AgentMemory:
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
                     tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
-                    tuple(self._change(*pair) for pair in pairs))
+                    tuple(self._change(*pair) for pair in pairs),
+                    tuple(owner.hinges_on(number)) if current else ())
 
     def _change(self, was, now, deeper=True):
         taken_back = now.state == "withdrawal"
@@ -263,6 +275,12 @@ class PlainLog:
 
     def reply(self):
         return nullcontext()
+
+    def questions(self):
+        return []
+
+    def answer(self, number, yes, text=None):
+        raise LookupError("A plain log asks nothing.")
 
     def draft(self, text, replaces=None, uses=None):
         if not text.strip():
