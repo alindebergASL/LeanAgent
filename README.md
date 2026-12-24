@@ -77,10 +77,11 @@ The assistant sees only memory entries that have no labels, until you allow more
 - The calls in one reply are saved together or not at all: if something was taken back and an add failed,
   none of them is saved. `work` lists what the assistant tried to save and never managed to. It goes by the
   words, so something that was then saved in other words is listed too.
-- A draft goes on hold only if the assistant *opened* or listed the entry that changed. If it worked from
-  a search result alone, the draft stays approvable.
+- An entry the assistant saw only in search results, and didn't open, doesn't count unless the draft lists it.
+  If such an entry changes, the draft stays approvable and you are not asked.
 - The same draft sent again gives back the first one. To say that a held draft still stands, the assistant
-  opens the change and then, in a later reply, saves the draft as replacing the held one.
+  opens the change and then, in a later reply, saves the draft as replacing the held one. If it gives a
+  list, the change must be on it. The same words without that stay on hold.
 - A draft that lists the new fact and still gives the old figure can be approved. Reading it is up to you.
 - Erasing something from the memory does not erase it from `desk/jobs/` or `desk/approved/`.
 - A draft that was already approved stays in `desk/approved/` when a fact changes. `drafts` shows it as

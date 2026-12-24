@@ -245,6 +245,19 @@ class Loop(DeskCase):
         outcome = self.desk.work("Write.", Scripted([workshop], [workshop, ("draft", {"text": " "})], "Done."))
         self.assertEqual(outcome.unsaved, (" ",))
 
+    def test_the_owners_fact_stands_and_the_refused_change_is_printed(self):
+        four = self.desk.memory.memory.owner().add("Freight is 4").number
+        [quote] = self.desk.work("Quote.", Scripted(
+            [("open", {"number": four})], [("draft", {"text": "Quote at 4", "uses": [four]})], "Done.")).drafts
+        model = Scripted([("add", {"text": "Freight is 5", "replaces": [four]})],
+                         [("withdraw", {"number": four})], "Done.")
+        out = io.StringIO()
+        with patch("sys.argv", ["leanagent", str(self.desk.folder), "work", "Correct.", "--model", "any:any"]), \
+                patch("leanagent.__main__.choose", return_value=model), redirect_stdout(out):
+            main()
+        self.assertIn(f"managed to:\n| Freight is 5\n| Taking back #{four}\n", out.getvalue())
+        self.assertEqual(self.desk.approve(quote).read_text(), "Quote at 4")
+
     def test_a_job_stopped_inside_a_reply_leaves_nothing_of_it(self):
         four, five, quote = self.quote_on_hold()
         run = agent_memory.Session.add
