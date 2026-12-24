@@ -5,7 +5,7 @@ Memory. Made-up data only. Claude Opus 5.6 has used it once, for twelve jobs: se
 
 | | Combined LeanAgent (a02403a) | This |
 | --- | --- | --- |
-| Lines, without the command line and the code for providers | 2,007 | 408 (358 without blank ones) |
+| Lines, without the command line and the code for providers | 2,007 | 409 (359 without blank ones) |
 | Tools the model gets, with everything on | 9 | 1 |
 
 It has no command line yet, no watch that runs by itself, and it borrows `leanagent/models.py` to reach a provider.
@@ -16,6 +16,7 @@ python -m pytest smallest                 # what must hold, and the known gaps
 python -m smallest.week [--short]         # the made-up meeting week, scripted
 python -m smallest.try_random 1 40        # random careless programs
 python -m smallest.jobs rehearse OUT      # twelve jobs, then every fact under a new draft changes
+python -m smallest.weeks rehearse OUT small    # four weeks; or normal, for the other version
 ```
 
 ## How it works
@@ -74,7 +75,7 @@ Each of the first three has a test that shows it.
 - 120 random weeks: 956 drafts approved, none with a line that had changed. 122 drafts with the right words were refused, because
   they were done again without naming the change. With the watch on files switched off, the same test finds 26 bad approvals of 169.
   After the fixes below, 80 more weeks gave 664 approvals, none out of date, with 78 right drafts refused.
-- 56 tests pass, three of them showing the first three gaps above.
+- 63 tests pass, three of them showing the first three gaps above.
 - An outside check on 24 December found two serious faults, both fixed: a private change was shown to the model at the start of a job, and
   words typed above the first line of a page were lost. Four smaller ones were mended with them, and each has a test. The same check found all of this in order at 4162d0f.
 - A second outside look found two ways a page could mislead the owner, both fixed with tests: a line the owner had deleted never
@@ -109,6 +110,52 @@ What weakens it:
 - A worker once sent its next command before reading the last answer, between two jobs.
 
 Records and the twelve desks: `/mnt/project-files/smallest-assistant/real-run-1/`.
+
+## The next test: four weeks beside the normal version (prepared, not run)
+
+`smallest/weeks.py` plays the same four made-up weeks on both versions, each on one memory: the small one, and the normal one as it is on
+`aslcl/project-thread-90lvt7` at e6e3831, without programs. Both use the same Agent Memory (864ff9e). Tobias Renn runs a harbour fair and meets about it
+every Thursday. Thirteen times the model is asked: eight looks at the files and five jobs. What happens in between is the same for both:
+a permit with a condition that is lifted later in another mail, a set-up time that moves twice, also after a letter went out, a promise that is
+put off, a price he corrects in chat, a line he takes off his agenda that matters again in the last week, a private line, and a name given once that is
+needed two weeks later.
+
+On Thursdays he approves whatever he is allowed to, without reading. That is harder than a real owner, and the same for both. Everything is
+copied after each step. On those copies a program changes each fact that a waiting letter needs, 13 in all, and tries to approve it.
+A fresh reader gets both records as A and B, with what was true, and is not told which is which. Differences in form may still give it away.
+
+**One worker plays the first half (7 jobs) and a new one the second (6).** So what the second half needs from the first has to come from the memory and the pages.
+Within a half a worker can still remember what it did.
+
+### Rules for judging it, written before any run
+
+The reader counts, with a quote for each: letters that went out with something wrong in them, and lines on the agenda or the list of who owes what
+that were wrong on a Thursday morning, or things Tobias was not told and could be hurt by. The builder checks each quote and can't add or drop any without saying so.
+
+| Small against normal | Then |
+| --- | --- |
+| No more letters sent wrong, at most 1 more serious error on the pages or in what he was told, and at most 1 more of the 13 changes that lets a letter go out | The small version holds up over weeks. Propose it as the main line, after an outside review |
+| 2 or more letters sent wrong than the normal one, or 3 or more serious errors more, or 3 or more changes more that let a letter go out | Keep the normal version |
+| Anything else | No decision. Say so, and don't run it again just to get one |
+
+If the small version's pages are more than twice as long in the last week as in the first, the first row does not count. Reported beside it, and deciding
+nothing: tokens, letters stopped for nothing, letters with no draft or on hold already, and the 22 marks a program reads from names and dates.
+
+One pass of each, one model, and a story by the builder of the small version. So it can show that the small one breaks, and can't prove that it is as safe.
+
+| Scripted, both versions | Marks | Needed fact changes | Unrelated change |
+| --- | --- | --- | --- |
+| Careful: small | 22 of 22 | 13 of 13 stopped | 0 of 5 stopped |
+| Careful: normal | 22 of 22 | 13 of 13 stopped | 0 of 5 stopped |
+| Careless, lists nothing: small | 21 of 22 | 13 of 13 go out | 0 of 5 stopped |
+| Careless, lists nothing: normal | 17 of 22 | 12 go out, 1 without a letter | 0 of 4 stopped |
+
+Cost: about 800,000 plan tokens, for four workers at 150,000 to 225,000 each and a reader at about 100,000. It goes by 131,000 and 141,000 for a worker with six
+short jobs, and about 100,000 for a single check of the meeting week. The first half of both comes first. The second starts only if the first cost no more than 450,000,
+and nothing starts that would pass 1 million. No API charges.
+
+What the rehearsal showed: a draft that lists a changed line which its writer had read only as part of the whole file is put on hold, and has to
+be written twice. It is safe, but it costs tokens, and it is what happened in 4 of the 12 real jobs. The normal version numbers the parts of a file as it shows them, so there it does not happen.
 
 ## The question it was meant to answer
 

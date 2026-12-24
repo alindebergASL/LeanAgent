@@ -361,7 +361,8 @@ class Hands:
         n = self._save(DRAFT + text, uses, [] if replaces is None else [replaces], draft=True)
         changed = dict.fromkeys(now.number for _, now in self.desk.owner.unlisted_changes(n))
         if found := self.sees(changed):     # the owner is not told, so its writer has to look
-            self.notes.append("Something you had read has changed, and this draft does not list it. Check it against:\n" + _all(found))
+            self.notes.append("Something has changed that you had not read when you wrote this. If the draft needs it,"
+                              " write it again in a later program, with this in uses:\n" + _all(found))
         return n
 
     def page(self, name, text, uses=()):
