@@ -117,6 +117,7 @@ class Desk:
 
     def work(self, job, model, today=None, name=None, **limits):
         """Have the model do one job. Without a rules file it does not start."""
+        self.meeting.fold()         # so that a line the owner has just written is known to be theirs
         self._catch_up()
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
         name = name or self.new_name()
@@ -152,6 +153,7 @@ class Desk:
         if name not in [n for n, *_ in self.unfinished()]:
             raise Refused(f"{name} is not a job that stopped partway. It is finished, still at work,"
                           " or not there.")
+        self.meeting.fold()
         self._catch_up()
         rules = (self.folder / "rules.txt").read_text(encoding="utf-8")
         with self._record(name, again=True) as record:
