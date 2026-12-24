@@ -22,13 +22,13 @@ class Refused(Exception):
 
 
 class ReviewFirst(Refused):
-    """The draft can be approved, but the owner has to see what changed first. `look` shows it.
-    `code` stands for this draft with exactly these changes: approving with it says they were seen."""
+    """The draft can be approved, but the owner has to see a question first. `look` has it.
+    `code` stands for this draft with exactly these questions: approving with it says they were seen."""
 
     def __init__(self, number, look, code):
         self.number, self.look, self.code = number, look, code
-        super().__init__(f"Not approved yet. #{number} may be out of date: something the assistant had read"
-                         " has changed or may have. Look at that first.")
+        super().__init__(f"Not approved yet. #{number} may be out of date: whether it is right depends on"
+                         " your answer to a question. Look at that first.")
 
 
 FIGURE = re.compile(r"\d+(?:[.,:/-]\d+)*")
@@ -45,30 +45,6 @@ def still_said(text, change):
     nothing: a total or a choice can rest on a figure without repeating it."""
     gone = figures(change.was) - figures("\n".join(change.now))
     return [line for line in text.split("\n") if figures(line) & gone]
-
-
-class Lists:
-    """For each draft, lists of things, one a line, in a file that is only added to."""
-
-    def __init__(self, path):
-        self.path = path
-
-    def add(self, number, things):
-        with open(self.path, "ab", buffering=0) as f:
-            f.write((json.dumps([number, [*things]]) + "\n").encode())
-
-    def of(self, number):
-        """Every list there is for this draft. A line that was cut short does not count."""
-        found = []
-        if self.path.exists():       # a desk made before there was such a file has none
-            for line in self.path.read_text(encoding="utf-8", errors="replace").split("\n"):
-                try:
-                    of, things = json.loads(line)
-                except (TypeError, ValueError):
-                    continue
-                if of == number:
-                    found.append(things)
-        return found
 
 
 class Drafts:
@@ -101,7 +77,6 @@ class Desk:
         self.folder = Path(folder)
         self.memory = (kind := existing(folder))(self.folder / kind.file)
         self._drafts = Drafts(self.folder / "drafts.txt")
-        self._reviewed = Lists(self.folder / "reviewed.jsonl")
         setting = self.folder / "files.txt"
         self.files = Files(Folder(setting.read_text(encoding="utf-8")),
                            self.memory.memory) if setting.exists() else None
@@ -234,9 +209,7 @@ class Desk:
             except LookupError:
                 look = Look("missing from the memory", "")
             if self._approved(number).exists():
-                seen = [change for changes in self._reviewed.of(number) for change in changes]
-                look = replace(look, state=f"approved; now {look.state}", unlisted=tuple(
-                    c for c in look.unlisted if c.shown not in seen))
+                look = replace(look, state=f"approved; now {look.state}")
             yield number, look
 
     def replace(self, number, text):
@@ -265,11 +238,9 @@ class Desk:
         return self.memory.memory.owner().add(what, [number]).number
 
     def look(self, number):
-        """A Look at one draft, with the changes that the draft itself shows it has missed first."""
+        """A Look at one draft."""
         look = self.memory.look(number)
-        text = look.text.removeprefix(MARK)
-        return replace(look, text=text, unlisted=tuple(sorted(
-            look.unlisted, key=lambda c: not still_said(text, c))))
+        return replace(look, text=look.text.removeprefix(MARK))
 
     def questions(self):
         """The changes to your own entries that the assistant asks you to confirm, each with
@@ -304,10 +275,10 @@ class Desk:
         return self.folder / "approved" / f"{number}.txt"
 
     def approve(self, number, reviewed=None):
-        """Copy a draft into approved/, if everything it rests on still stands. If something
-        else its writer had read has changed, or an open question decides whether it stands, raises
-        ReviewFirst and writes nothing, until it is called with the code from that. A new change or
-        question makes a new code.
+        """Copy a draft into approved/, if everything it rests on still stands. If an open
+        question decides whether it stands, raises ReviewFirst and writes nothing, until it is
+        called with the code from that. A new question makes a new code. A change to something
+        its writer had read and did not list stops nothing.
 
         Entries are never edited, so its number stands for exactly the words the owner read.
         """
@@ -321,12 +292,10 @@ class Desk:
         try:
             look = self.look(number)
             with self.memory.release(number, look) as text:
-                if (look.unlisted or look.asked) and reviewed != (code := _code(number, look)):
+                if look.asked and reviewed != (code := _code(number, look)):
                     raise ReviewFirst(number, look, code)
                 if self.files and not self.files.unchanged():
                     raise PermissionError("One of your files changed just now. Look at the draft again.")
-                if look.unlisted:
-                    self._reviewed.add(number, [c.shown for c in look.unlisted])
                 part = path.with_suffix(".part")   # so half a draft never looks approved
                 part.write_text(text.removeprefix(MARK), encoding="utf-8")
                 part.rename(path)
@@ -343,6 +312,6 @@ def _events(f):
 
 
 def _code(number, look):
-    """Short, the same every time, and different for any other draft, set of changes or questions."""
-    seen = number, sorted(c.shown for c in look.unlisted), sorted(q.number for q in look.asked)
+    """Short, the same every time, and different for any other draft or set of questions."""
+    seen = number, sorted(q.number for q in look.asked)
     return hashlib.sha256(repr(seen).encode()).hexdigest()[:6]

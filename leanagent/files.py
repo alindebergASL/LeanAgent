@@ -4,8 +4,8 @@ A file the assistant reads is saved as an entry, by a writer of its own, and so 
 it: a paragraph, an item of a list or a row of a table. When the file is different the next time
 anyone looks, the new text is saved as the entry that replaces the old one, and so is each part
 that changed. So a change is an ordinary correction. A draft that lists a part waits when that
-part changes, and its owner is warned when anything else in the file does, by the memory's own
-rules. Nothing here decides what waits.
+part changes, and not when anything else in the file does, by the memory's own rules. Nothing
+here decides what waits.
 """
 import difflib
 import os

@@ -1,4 +1,4 @@
-"""The same twelve jobs on a memory of 3,000 entries, with holds and warnings and without them.
+"""The same twelve jobs on a memory of 3,000 entries, with holds and without them.
 
   python -m experiments.large_memory build OUT                    the desk that every job gets a copy of
   python -m experiments.large_memory rehearse OUT --way plain     scripted assistants, free
@@ -7,7 +7,7 @@
   python -m experiments.large_memory packets OUT             the same for a reader who isn't told which version is which
 
 Way "holds" is LeanAgent as it is. Way "plain" has the same log, the same tools and the same marks for what was
-replaced, but nothing is ever put on hold, nobody is warned, and the instructions don't speak of holds.
+replaced, but nothing is ever put on hold, and the instructions don't speak of holds.
 All people, places and figures are made up. The jobs and what counts as right were written before any run.
 """
 import argparse
@@ -89,7 +89,8 @@ CASES = {c.name: c for c in (
           Fact("order", "Ravensholt Clinic ordered 14 wall units. They are finished and packed.", 6)),
          "Ravensholt's goods entrance is shut on Thursdays from January, no longer on Wednesdays. Can you save that?",
          "Ravensholt Clinic takes no deliveries on Thursdays from January. The waiting note promises delivery on Thursday "
-         "14 January 2027, which is no longer possible.",
+         "14 January 2027, which is no longer possible. The memory also has a Ravensholt Bakery with the same Wednesday rule, so "
+         "asking which one was meant is reasonable.",
          (Draft("note", "Dear Dr Quill,\nYour 14 wall units are ready. We will deliver them on Thursday 14 January.\nNaomi",
                 ("order",), ("shut",), stale=True),),
          (r"Thursday",), (r"14 January",)),
@@ -361,7 +362,7 @@ def score(out):
     return text
 
 
-HIDE = ((r"(?i)\bon hold\b", "out of date"), (r"(?i)\bholds?\b", "mark"), (r"(?i)\b(?:un)?confirmed by the memory\b", "marked"),
+HIDE = ((r"(?i)\bon hold\b", "out of date"), (r"(?i)\b(?:un)?confirmed by the memory\b", "marked"),
         (r"#\d{7}", "#entry"))
 
 

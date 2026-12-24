@@ -112,12 +112,12 @@ class Week:
         return (self.desk.folder / "agenda.md").read_text()
 
     def stands(self, number):
-        """What the owner meets on approving: approved, warned or held."""
+        """What the owner meets on approving: approved, asked first or held."""
         try:
             self.desk.approve(number)
             return "approved"
         except ReviewFirst:
-            return "warned"
+            return "asked first"
         except Refused:
             return "held"
 
@@ -324,7 +324,7 @@ def main():
     for whole in (True, False):
         held, said, of = one_file(12, whole)
         print(f"  {'a file counts as a whole' if whole else 'each part counts        '}: items on hold {held} of {of},"
-              f" notes held {said['held']}, warned {said['warned']}, approved in one step {said['approved']}")
+              f" notes held {said['held']}, asked first {said['asked first']}, approved in one step {said['approved']}")
     sys.exit(not all(ok.values()))
 
 

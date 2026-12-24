@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from itertools import product
 from pathlib import Path
 
-from leanagent import Desk, Refused, ReviewFirst, page
+from leanagent import Desk, Refused, page
 from leanagent.memories import _AgentMemorySession
 from tests.scripted import Scripted
 
@@ -113,8 +113,6 @@ def _after(changed, people, listed, together):
     try:
         d.approve(out.drafts[0])
         return "went out"
-    except ReviewFirst:
-        return "warned"
     except Refused:
         return "held"
 

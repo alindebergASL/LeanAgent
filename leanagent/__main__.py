@@ -51,7 +51,7 @@ def _parser():
     sub = commands.add_parser("approve", help="approve one draft")
     sub.add_argument("number", type=int)
     sub.add_argument("--unchanged", metavar="CODE",
-                     help="approve it as it is, after reading the changes that came with this code")
+                     help="approve it as it is, after reading the questions that came with this code")
     sub = commands.add_parser("answer", help="say whether one of your entries changed, as asked")
     sub.add_argument("number", type=int)
     sub.add_argument("answer", choices=("yes", "no"))
@@ -71,9 +71,7 @@ def _barred(text):
 
 
 def _head(number, look):
-    gone_out = look.state.startswith("approved")
-    alarm = (", but SOMETHING CHANGED" if gone_out else ", but CHECK IT FIRST") if look.unlisted else ""
-    head = [f"#{number}", look.state + alarm]
+    head = [f"#{number}", look.state]
     if look.asked:
         head.append(f"DEPENDS ON YOUR ANSWER to {', '.join(f'question #{q.number}' for q in look.asked)}")
     if look.labels:
@@ -176,22 +174,18 @@ def listing(drafts):
     every = list(drafts)
     drafts = [(n, look) for n, look in every if not look.state.startswith("replaced")]
     old = len(every) - len(drafts)
-    kinds = [(look, (_once(look.changed), _once(look.unlisted))) for _, look in drafts]
-    every = {(c.source, c.change): c for _, kind in kinds for changes in kind for c in changes}
+    every = {(c.source, c.change): c for _, look in drafts for c in _once(look.changed)}
     names, users, parts = {}, {}, []
     for c in _together(every.values()):
         names.setdefault(c.change, f"change {len(names) + 1}")
     for number, look in drafts:
         lines = [_head(number, look), *_barred(look.text)]
-        for about, changes in (("Has to be done again, because of", _once(look.changed)),
-                               ("Changed since it was approved:" if look.state.startswith("approved") else
-                                "Changed since, and not on its list of sources:", _once(look.unlisted))):
-            if changes:
-                lines += _still(look, changes)
-                lines.append(f"{about} "
-                             f"{', '.join(names[n] for n in names if n in {c.change for c in changes})}, below.")
-                for c in changes:
-                    users.setdefault(c.change, {})[f"#{number}"] = None
+        if changes := _once(look.changed):
+            lines += _still(look, changes)
+            lines.append("Has to be done again, because of "
+                         f"{', '.join(names[n] for n in names if n in {c.change for c in changes})}, below.")
+            for c in changes:
+                users.setdefault(c.change, {})[f"#{number}"] = None
         parts.append("\n".join(lines))
     if every:
         parts.append("\n".join(["WHAT CHANGED", *_changes(_together(every.values()), lambda c: (
@@ -207,11 +201,8 @@ def review(first, desk="DESK", questions=()):
     asked = asking([q for q in questions if q[0] in look.asked], desk)
     desk = shlex.quote(str(desk))
     return "\n".join([
-        f"NOT APPROVED YET. Draft #{first.number} may be out of date.", *_still(look, look.unlisted), "",
-        *(["Whether it is right depends on this:", asked, ""] if asked else []),
-        *(["The assistant had read this before it wrote the draft, and it has changed since. It is not on the"
-        " draft's list of sources, so check whether the draft depends on it.",
-        *_changes(_together(_once(look.unlisted))), ""] if look.unlisted else []),
+        f"NOT APPROVED YET. Draft #{first.number} may be out of date.", "",
+        "Whether it is right depends on this:", asked, "",
         "The whole draft:", *_barred(look.text), "",
         f"Wrong now? Have it done again: leanagent {desk} work \"Redo draft #{first.number}. ...\" --model MODEL",
         f"Still right? Approve it as it is: leanagent {desk} approve {first.number} --unchanged {first.code}"])

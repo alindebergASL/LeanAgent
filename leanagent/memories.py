@@ -26,8 +26,8 @@ A memory has:
   look(number)      for the owner: a Look at one entry.
   release(number, look)
                     for the owner: a `with` block that gives the text, or raises LookupError
-                    or PermissionError if the draft should not be used, or if what stands for
-                    anything it had read and did not list has changed since that Look. Nothing
+                    or PermissionError if the draft should not be used, or if its
+                    state or the questions about it have changed since that Look. Nothing
                     in the memory changes until the block ends.
   questions()       for the owner: the changes to the owner's own entries that the assistant asks
                     them to confirm. Each has `number`, `text`, `was` (entries) and `job`.
@@ -76,12 +76,6 @@ class Change(tuple):
         self.source, self.change = source, change
         return self
 
-    @property
-    def shown(self):
-        """What an owner who was shown this has seen. Differs as soon as any of it does."""
-        return [self.source, self.change,
-                [[s.number, s.state, [c.shown for c in s.because]] for s in self.stands]]
-
 
 @dataclass(frozen=True)
 class Look:
@@ -90,12 +84,11 @@ class Look:
     labels: tuple = ()     # the limits on who may see it
     rests_on: tuple = ()   # the entries it was based on
     changed: tuple = ()    # if it is on hold: a Change for each source that changed
-    unlisted: tuple = ()   # if not: the same for what the writer had read and did not list
     asked: tuple = ()      # open questions whose answer decides whether it still stands
 
 
 def _shown(look):
-    return look.state, sorted(c.shown for c in look.unlisted), [q.number for q in look.asked]
+    return look.state, [q.number for q in look.asked]
 
 
 class AgentMemory:
@@ -155,11 +148,9 @@ class AgentMemory:
         owner = self.memory.owner()
         entry, _ = owner.open(number)
         held, current = entry.state == "on hold", entry.state == "current"
-        pairs = owner.unlisted_changes(number) if current else ()
         return Look(entry.state + (f" ({entry.why})" if entry.why else ""), entry.text,
                     entry.labels, entry.rests_on,
                     tuple(self._change(*pair) for pair in owner.why_held(number)) if held else (),
-                    tuple(self._change(*pair) for pair in pairs),
                     tuple(owner.hinges_on(number)) if current else ())
 
     def _change(self, was, now, deeper=True):
@@ -237,7 +228,7 @@ class _AgentMemorySession:
     def rely(self, calls):
         """The job has read the page, and what else it was shown, without opening anything, so nothing
         would record what rests on it. An entry counts as opened once the job writes something that
-        lists it or names its person, and all of them once a draft lists nothing at all.
+        lists it or names its person, and all of them once a draft gives no list.
         Not before: then every draft would rest on the whole page."""
         for name, arguments in calls:
             if name not in ("add", "draft", "agenda") or not isinstance(arguments, dict):
@@ -245,7 +236,7 @@ class _AgentMemorySession:
             text, uses = str(arguments.get("text")), arguments.get("uses")
             for number, item in list(self._shown.items()):
                 if (item and page.mentioned(item, text) or isinstance(uses, list) and number in uses
-                        or name == "draft" and not uses):
+                        or name == "draft" and uses is None):
                     del self._shown[number]
                     try:
                         self.session.open(number)
@@ -373,8 +364,8 @@ class _AgentMemorySession:
         return added.number, answer
 
     def missed(self, number):
-        """What to add to the answer to a draft that the owner would have to look at twice, because
-        something had changed before it was written and nothing shows that its writer knew. Having
+        """What to add to the answer to a draft when something its writer had read had changed
+        before it was written, and nothing shows that they knew. Nobody else checks this. Having
         opened the change and written the draft again, the writer knows, by the memory's own rules."""
         owner, probe, found = self.memory.owner(), self.memory.session(WHO), []
         if owner.open(number)[0].state != "current":
@@ -383,13 +374,13 @@ class _AgentMemorySession:
             try:
                 probe.open(change)
             except agent_memory.NotFound:
-                return ""       # it can't be opened, so writing again would not help
+                continue        # it can't be opened, so writing again would not help
             found.append(f"#{change}")
         return found and (
             f"\nBut before you wrote it, or in the same reply, something changed that you or the notes under it had"
             f" read: {', '.join(found)}. Open {'these' if len(found) > 1 else 'that'} and check the whole draft"
             f" against what is true now. Then draft it again in a later reply, replacing #{number}, in the same words"
-            " only if every one of them still holds. Otherwise the owner has to do that check.") or ""
+            " only if every one of them still holds. Nobody else does that check.") or ""
 
 
 # Too common to search for. The same words Agent Memory leaves out, to keep the comparison fair.
