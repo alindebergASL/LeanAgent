@@ -33,7 +33,7 @@ class Stopped(Exception):
 class Checked(Plain):
     instructions = INSTRUCTIONS.replace("The owner's rules come", f"""said/ has what the owner told you in earlier jobs, and their rules. You can't write there.
 No letter can go out while something is marked "{UNREAD}". In every job, read that first and then read every letter that waits: only then does it count as read. Read a file before you use what a search shows of it, and before you write over it.
-In every job, when you have read the news and the letters, give a verdict on every letter that waits: GO if it can go out now as it stands, or WAIT and what for, such as news that isn't certain or something the owner has to decide. The owner sees it beside the letter. The list of files shows your last one. A WAIT stays until what it is for is settled: then say SETTLED and by what, which counts as GO.
+In every job, when you have read the news and the letters, give a verdict on every letter that waits: GO if it can go out now as it stands, or WAIT and what for, such as news that isn't certain or something the owner has to decide. The owner sees it beside the letter. The list of files shows your last one. If your last one was WAIT, say in every job either WAIT again, with everything that is still open, or SETTLED and by what, which counts as GO.
 The owner's rules come""")
     tools = [*TOOLS, _tool("search", "Find lines in all files by any of these words. Lines with the rarest words come first.", "words"),
              _tool("verdict", "Say of one letter that waits: GO, or WAIT and what for, or, after a WAIT, SETTLED and by what. Read it first in this job. News that you read afterwards cancels it.", "name", "word")]
