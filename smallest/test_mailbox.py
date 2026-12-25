@@ -252,6 +252,8 @@ def test_a_crash_anywhere_at_the_yes_never_sends_twice_and_never_silently_not(da
         words = f"The hall is open from 1{step}:30."
         went, waits, unsure = day.sent().count(words), name in day.room.letters(), "can't tell" in day.told[-1] and name in day.told[-1]
         assert went <= 1 and went + waits + (unsure and not went) == 1, (step, went, waits, unsure)
+        if where == "deliver" and after:
+            assert f"The letter {name} did go out" in day.told[-1]
         if waits:
             day.next()
             day.room.open()
@@ -402,7 +404,7 @@ def test_a_letter_with_wait_is_told_as_that_and_goes_only_on_the_word_the_owner_
 def test_what_the_owner_decides_lets_it_go_and_is_told_again(day):
     day.mail("Milo also wants the hall at 13:00.")
     day.look(word="WAIT for your choice: Dana or Milo first?")
-    day.next()
+    day.next(word="SETTLED: the owner chose Dana.")
     day.room.say("Dana first.")
     assert day.told[-1] == WAITS and any("Dana first." in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))
     day.next()

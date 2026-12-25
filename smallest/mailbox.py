@@ -280,6 +280,7 @@ class Mailroom(Checked):
             return
         name, text, number, began = owed
         if self._went(number):
+            self._notice(f"The letter {name} did go out, although I stopped just then.")
             return self._owe(None)
         if began:
             return self._unsure(name)
