@@ -106,7 +106,7 @@ def ready(name, top):
     desk.instructions = desk.instructions.replace("The owner's rules come", MAIL + "The owner's rules come")
 
     def job(words, *steps, owner=False):
-        desk.work(words, Scripted(*steps, "Done."), now, office.rules, owner=owner, opening=True)      # the owner has opened the letters since
+        desk.work(words, Scripted(*steps, [("verdict", {"name": f"{k}.txt", "word": "GO"}) for k in waiting], "Done."), now, office.rules, owner=owner, opening=True)      # the owner has opened the letters since
     job("Begin.", [("read", {"name": n}) for n in desk.names()], [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in waiting.items()])
     look = [("read", {"name": f"letters/{k}.txt"}) for k in waiting]
     if case.before:

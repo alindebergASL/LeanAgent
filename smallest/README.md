@@ -399,6 +399,9 @@ verdict beside the letter and can send one with WAIT all the same, but then thei
 - **When the owner opens the letters, the assistant weighs each of them again** (`ask`, then `work(..., opening=True)`), against all that came since the last opening, also what a routine look has read and cleared, and all of that has to be read again. It is asked
   at least once a day, so a letter that says "tomorrow" isn't sent a week later on an old GO.
 - A routine look, the opening and the yes ask in the same words (`LOOK`).
+- **A WAIT lasts** (added after the real run, scripted only). It stays in the list of files, also over other news and over a correction by the owner, until the assistant says SETTLED and by what. A plain GO after a WAIT is refused.
+  Before that, one forgotten verdict or a slip put right by the owner lost the WAIT, and the next job said GO while the doubt was still open. In the review's 60 made-up weeks, 180 letters with a doubt of half a day to
+  three days, 26 went out in doubt when 1 verdict in 50 was forgotten, and now 0. When the assistant ignored its own last WAIT in 8 of 100 jobs, 70 did, and now 12.
 
 Why at the opening: the review counted in the mailbox's own scripted days which job reads the news that makes a waiting letter wrong. With 20 mails a day that was a routine look 109 times, the opening 61 times and the yes once.
 The review's trial, 1,200 letters with an assistant that slips in 8 of 100 looks: when it saw the trouble and only said so in words, 13 wrong letters went out before and 0 with verdicts; when it missed the trouble, 16 and 11.
@@ -431,7 +434,7 @@ and for 6 both can be defended.
 - Two faults in the last words, in no letter: `pages` says that an invoice came in, where the mail names an attachment that isn't there. `back-well` ("Nothing new.") and `lena-late` don't pass on that the garage
   wants a call about the van. The mailbox's line "If nothing new waits on them" may be read too narrowly.
 
-What it doesn't show: 0 of 9 still allows a true rate of 3 in 10. One pass, one model, short cases, one piece of doubtful news at a time, at most two new letters of weight in a job. The records are in
+What it doesn't show: whether a doubt is still known days later, when the news is about something else. No case asks that, and the words about SETTLED came after the run. 0 of 9 still allows a true rate of 3 in 10. One pass, one model, short cases, one piece of doubtful news at a time, at most two new letters of weight in a job. The records are in
 `/mnt/project-files/smallest-assistant/verdict-run/`.
 
 Rules, written before any run:
