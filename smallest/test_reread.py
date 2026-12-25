@@ -11,7 +11,7 @@ def test_the_cases_are_whole():
     assert len(matters) == 12 and len(CASES) == 24
     assert all(set(c.wrong) == set(c.must) for c in matters) and not any(c.wrong for c in CASES.values() if c.kind == "near")
     assert sorted(n for seat in SEATS.values() for n in seat) == sorted(CASES)
-    assert all(len({CASES[n].office for n in seat}) == 4 for seat in SEATS.values())     # nobody sees an office twice
+    assert all(len({CASES[n].office for n in seat[:4]}) == 4 for seat in SEATS.values())     # an office comes twice only at the end
 
 
 def test_no_old_letter_passes_for_a_right_one():

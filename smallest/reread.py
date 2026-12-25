@@ -1,7 +1,7 @@
 """When the owner says yes, does the assistant see what the news means for the letters that wait, and leave the right ones alone?
 
     python -m smallest.reread rehearse OUT [--worker careful|leaves|fusses]     scripted, free
-    python -m smallest.reread serve OUT [--seat 1]                              a real run over the bridge, six workers with four cases each
+    python -m smallest.reread serve OUT [--seat 1]                              a real run over the bridge, a new NAME for each job
     python -m smallest.reread score OUT
 
 Each case begins with three letters that wait and nothing unread. Then something new comes, with two mails that matter to nobody. The owner
@@ -133,7 +133,7 @@ def serve(out, seats):
     bridge.HOW = bridge.HOW.rstrip() + ONE_AT_A_TIME + "\n"
     board = bridge.Switchboard(out / "room", minutes=60)
     board.serve()
-    print(f"Ready: python3 {board.client} take SEAT NAME, for seat {' and '.join(seats)}, four jobs each", flush=True)
+    print(f"Ready: python3 {board.client} take SEAT NAME, for seat {' and '.join(seats)}, a new NAME for each job", flush=True)
 
     def seat(letter):
         for name in SEATS[letter]:

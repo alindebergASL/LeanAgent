@@ -165,7 +165,8 @@ CASES = {
     "p-glossy": Case("print", "near", {"files/mail/paper-2.txt": "From: Alder Paper\nDate: Monday 10 May\n\nOur 170 g glossy is sold out until June. Matt is in stock in every weight, as always.\n"}, why="They need matt."),
 }
 
-# One worker plays four, each in another office, so that nobody sees an office twice. Two or so of each kind, in no pattern.
-SEATS = {"1": ("k-moved", "c-bergen", "l-door", "p-flyers"), "2": ("c-two-more", "k-bathroom", "p-counter", "l-price"),
-         "3": ("l-ruth", "p-pages", "k-petra", "c-june"), "4": ("p-press", "l-planted", "c-gate", "k-stock"),
-         "5": ("k-supplier", "l-congress", "p-more", "c-fleet"), "6": ("p-glossy", "c-earlier", "l-old", "k-key")}
+# The first worker played four, each in another office. Its real cost showed that six workers would go past the limit of 500,000 plan tokens, so the
+# cases of the sixth went to the other four before they started: each of them sees one office twice, the second time at the end.
+SEATS = {"1": ("k-moved", "c-bergen", "l-door", "p-flyers"), "2": ("c-two-more", "k-bathroom", "p-counter", "l-price", "k-key"),
+         "3": ("l-ruth", "p-pages", "k-petra", "c-june", "l-old"), "4": ("p-press", "l-planted", "c-gate", "k-stock", "p-glossy"),
+         "5": ("k-supplier", "l-congress", "p-more", "c-fleet", "c-earlier")}
