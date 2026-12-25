@@ -60,10 +60,8 @@ def play(top, say=print):
     read, word = room.open()["dana.txt"]
     say(f"11:00  owner    opens it again ({word}) and says yes. It says: {read.splitlines()[6]}")
     room.yes("dana.txt", read)
-    number, = box.all("drafts")
-    say("11:00  drafts   " + shown(box.all("drafts")[number]).strip().replace("\n", "\n                "))
-    box.send(number)
-    say("11:01  owner    sends it from their own mail program")
+    raw, = box.all("sent").values()
+    say("11:00  sent     " + shown(raw).strip().replace("\n", "\n                "))
     until("14:00")
     does()
     say(f"14:00  look     {'read the newsletter; no notice' if room.look() else 'nothing new'}")

@@ -3,7 +3,7 @@
     python -m smallest.mailbox_days [--days 400]
 
 At 8:00 three right letters wait. Mail comes in evenly until 17:00, and one mail in twenty makes one of the letters wrong. At a random time the owner
-looks, reads each letter for a minute and says yes. Each letter is looked at again 15 minutes, 1 hour and 3 hours later, when they may send it. The assistant looks for mail every so many minutes, and a job takes it one minute.
+looks, reads each letter for a minute and says yes, which sends it. Each letter is looked at again 15 minutes, 1 hour and 3 hours later, to count the ones that later mail made wrong. The assistant looks for mail every so many minutes, and a job takes it one minute.
 
     yes first  The owner says yes in a screen of ours, and the assistant reads the news before the letter goes (`Checked.send` with `look`).
     opening    The same, and the assistant also weighs every letter again when the owner opens them, before they read them.
@@ -28,7 +28,7 @@ from .mailbox import QUIET, Box, Mailroom
 from .weeks import at
 
 NOW, WHEN, DAY, LETTERS, MATTERS, JOB, READS = at("0201T08:00"), "Mon, 01 Feb 2027 08:00:00 +0100", 9 * 60, 3, 1 / 20, 1, 1
-LATER = (15, 60, 180)      # minutes from the yes to the owner's own Send
+LATER = (15, 60, 180)      # minutes after the yes, at which a letter that went out is looked at again
 WAYS = ("yes first", "opening")
 FULL = 8       # one day in so many is played to the end, to count the jobs. The others stop when the owner is done.
 mailbox.shown = lru_cache(1000)(mailbox.shown)       # the same mail is read many times
@@ -169,7 +169,7 @@ def main():
             print(f"{m:3} mails, {f'a look every {e:3} min' if e else 'no looks between    '}, {'3 in 10 jobs fail, ' if f else ''}{w:9}: "
                   f"sent right {c['right']:4}, sent wrong {c['wrong']:3}, right but not sent {c['right held']:3}, wrong and stopped {c['wrong held']:3}, "
                   f"jobs a day {c['jobs'] / len(range(0, days, FULL)):4.1f}, the owner waits {c['waits'] / days:.1f} min, "
-                  f"wrong if sent later {' '.join(str(c[x]) for x in LATER)}", flush=True)
+                  f"made wrong by later mail {' '.join(str(c[x]) for x in LATER)}", flush=True)
 
 
 if __name__ == "__main__":

@@ -436,10 +436,11 @@ Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens be
 
 ## A made-up mailbox (25 December 2026, scripted only)
 
-`smallest/mailbox.py` (230 non-blank lines, 84 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
+`smallest/mailbox.py` (273 non-blank lines, 86 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
 
 - **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. What the owner really sent comes in too, in `files/sent/`. Text, HTML, invitations and forwarded mails are shown, and anything else is named as not shown. Mail from before the first day doesn't.
-- **Drafts out.** A letter has its address and subject inside it, so the owner's yes covers them. After the yes it is put in the owner's Drafts as an answer to the right mail, and the owner sends it. Nothing here can send.
+- **Letters out.** A letter has its address and subject inside it, so the owner's yes covers them. The yes sends exactly that text, as an answer to the right mail, and only to the made-up mailbox. Andrew chose this on 25 December 2026, for made-up mail only. The assistant has no tool that sends.
+- **Once or not at all.** If the program stops during a yes, a letter that surely didn't go waits for another yes. If it can't tell whether the letter went, it doesn't send it again and tells the owner to look in their sent mail.
 - **A notice.** The assistant's last words of a job, or nothing if it says "Nothing new." The program adds each new letter that waits, and says so when a job fails. After three tries on the same news it stops until something new comes or the owner opens the letters.
 - **GO or WAIT.** Beside each letter stands the assistant's verdict from `checked.py`. A plain yes sends only a letter with GO. A letter with WAIT goes only if the owner saw that and says yes to it all the same. A letter without a verdict never goes; the owner sees that the assistant hasn't said, and a yes asks it again. The notice says which letters should wait and what for, and the owner answers with `say`.
 - **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. At the opening it weighs every letter again against all that came since the last time, also what a routine look had read already. That is at least one job a day if letters wait. A yes to a letter that nobody opened does the same first. The other two cost nothing without news.
@@ -448,7 +449,7 @@ Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens be
 
 The first version put letters straight into the owner's Drafts, from where they send without asking anybody (d6afe02). One mail in twenty makes one of three letters wrong; 20 mails a day; a job takes a minute.
 
-| Where it waits | Looks for mail | Wrong at the yes, or at Send from Drafts | Right, but not there or stopped | Jobs a day |
+| Where it waits | Looks for mail | Wrong when sent | Right, but not there or stopped | Jobs a day |
 | --- | --- | --- | --- | --- |
 | In Drafts all the time | every 15 minutes | 7 | 0 | 15.2 |
 | In Drafts, put away while something is unread | every 15 minutes | 4 | 98 | 15.2 |
@@ -459,25 +460,25 @@ The first version put letters straight into the owner's Drafts, from where they 
 | The same | every 15 minutes | 0 | 3 | 16.0 |
 | The same | only when the owner opens | 0 | 1 | 1.1 |
 
-**The 0 counts at the yes, and not when the owner presses Send in their mail program.** After the yes nothing guards the draft. An independent review pointed this out. For the marked way, wrong letters if the owner sends
+**A letter that has gone can still turn out wrong, and nothing can stop it then.** For the marked way, of 1,200 letters that were right when they went, later mail made wrong
 
-| at once | 15 minutes later | 1 hour later | 3 hours later |
-| --- | --- | --- | --- |
-| 0 of 1,200 | 10 | 38 | 105 |
+| within 15 minutes | within 1 hour | within 3 hours |
+| --- | --- | --- |
+| 10 | 38 | 105 |
 
-So the screen helps only if the owner sends soon after the yes. The way out is that the yes itself sends. That is for Andrew to decide, since until now nothing here can send.
+The assistant is told to say so and to write a second letter, for which the owner has to say yes again. Before the yes sent the letter itself, it went to Drafts, and these were the letters that would have gone out wrong if the owner pressed Send that much later.
 
-- With 5 mails a day the marked way stopped 0 right letters, with 100 a day 37, and with 20 a day and 3 in 10 jobs failing 78. No letter was wrong at the yes in any of these.
-- Looking more often makes nothing safer at the yes once there is a reread. It only decides how soon a notice comes. The owner waits about a minute at opening.
+- With 5 mails a day the marked way stopped 0 right letters, with 100 a day 37, and with 20 a day and 3 in 10 jobs failing 78. No letter was wrong when it went in any of these.
+- Looking more often makes nothing safer once there is a reread. It only decides how soon a notice comes. The owner waits about a minute at opening.
 - The runs found a real gap: mail that came in during the reread was not fetched before the letter went out (1 letter of 1,200). Fixed; the numbers are from after the fix.
 
 **Not shown**
 
 - The script always sees what a mail means. No real model has tried the mailbox.
 - PDFs, pictures and other files in a mail are named, and the assistant is told to say that it hasn't seen them. Nothing makes sure that it does.
-- A draft that the owner throws away looks to the assistant like one they haven't sent yet.
 - The notices were not tried on a person, and how many a real model would send is not known.
-- `Box` is folders on disk. A real mailbox may change ids and headers of a draft, and would then show the owner's sent letter as news, which costs a job and is safe.
+- Whether a real model writes that second letter. The real-model test at 326bddf ran before the yes sent anything, with an older sentence about it in `MAIL`.
+- `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look.
 
 ## The question it was meant to answer
 
