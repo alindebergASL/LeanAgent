@@ -323,6 +323,41 @@ Tried with the 224 searches that Opus wrote in the large memory test, each on fi
 Counting only how many of the words a line has found 80 of 84. These searches were written for a memory with one fact in each entry. In ordinary files a fact can be spread over several lines, and then
 a line may lack the word that was searched. That is not tried, nor whether a model searches when it should.
 
+## A made-up mailbox (25 December 2026, scripted only)
+
+`smallest/mailbox.py` (193 non-blank lines, about 70 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
+
+- **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. Mail the owner sent themselves comes in too. Mail from before the first day doesn't.
+- **Drafts out.** A letter has its address and subject inside it, so the owner's yes covers them. After the yes it is put in the owner's Drafts as an answer to the right mail, and the owner sends it. Nothing here can send.
+- **A notice.** The assistant's last words of a job, or nothing if it says "Nothing new." The program adds each new letter that waits, and says so when a job fails. After three tries on the same news it stops until something new comes.
+- **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. Without news none of these costs anything.
+
+### Where a letter should wait (`python -m smallest.mailbox_days`, 400 days, 1,200 letters a row)
+
+The first version put letters straight into the owner's Drafts, from where they send without asking anybody (d6afe02). One mail in twenty makes one of three letters wrong; 20 mails a day; a job takes a minute.
+
+| Where it waits | Looks for mail | Wrong, sent | Right, but not there or stopped | Jobs a day |
+| --- | --- | --- | --- | --- |
+| In Drafts all the time | every 15 minutes | 7 | 0 | 15.2 |
+| In Drafts, put away while something is unread | every 15 minutes | 4 | 98 | 15.2 |
+| In Drafts all the time | every 3 hours | 65 | 0 | 2.9 |
+| In Drafts, put away while something is unread | every 3 hours | 61 | 50 | 2.9 |
+| In our screen, reread at the yes | every 3 hours | 0 | 16 | 3.6 |
+| **In our screen, reread at opening and at the yes** | **every 3 hours** | **0** | **1** | **3.6** |
+| The same | every 15 minutes | 0 | 1 | 15.3 |
+| The same | only when the owner opens | 0 | 1 | 1.1 |
+
+- With 5 mails a day the marked way stopped 0 right letters, with 100 a day 37, and with 20 a day and 3 in 10 jobs failing 79. No wrong letter was sent in any of these.
+- Looking more often makes nothing safer once there is a reread. It only decides how soon a notice comes. The owner waits about a minute at opening.
+- The runs found a real gap: mail that came in during the reread was not fetched before the letter went out (1 letter of 1,200). Fixed; the numbers are from after the fix.
+
+**Not shown**
+
+- The script always sees what a mail means. No real model has tried any of this.
+- Between the yes and the owner's own Send a draft can still go stale. The assistant sees the news and can say so, but nothing stops the draft.
+- Attachments are named, not read. The notices were not tried on a person, and how many a real model would send is not known.
+- `Box` is folders on disk. A real mailbox may change ids and headers of a draft, and would then show the owner's sent letter as news, which costs a job and is safe.
+
 ## The question it was meant to answer
 
 Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve
