@@ -99,7 +99,7 @@ class Plain:
         self.changed(now)
         chat = model.start(f"{self.instructions}\nThey are:\n{rules}\nIt is {now:%A %d %B %Y, %H:%M}.", self.tools)
         reply = chat.say(job)
-        for _ in range(steps):
+        for self.turn in range(steps):
             if reply.stopped or not reply.calls:
                 break
             reply = chat.answer([(c.id, self.call(c.name, c.arguments, now)) for c in reply.calls])

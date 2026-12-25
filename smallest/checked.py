@@ -44,6 +44,7 @@ The owner's rules come""")
         self.path = self.top / "read.json"
         self.known, self.seen, self.news = {}, {}, set()        # as last weighed; read or written in this job; what of it was news
         self.words, self.given = {}, {}                         # letter: [mark, verdict], as they stand; and those of this job
+        self.turn, self.asked = 0, -1                           # which reply this is, and the last one that asked to see something
         self.since, self.day = [], ""                           # news weighed since the owner last opened the letters, and when that was
         self._load()
 
@@ -81,6 +82,8 @@ The owner's rules come""")
             return "Not done. Read this letter first, as it is now, in this job."
         if not re.fullmatch(r"GO\W*|WAIT\W+\w.*", word):
             return "Not done. Say only GO, or WAIT and what for."
+        if self.asked == self.turn:
+            return "Not done. You haven't seen yet what you asked for in this same reply. Give the verdict in the next one."
         self.given[name] = [mark(show(path)), "GO" if word.startswith("GO") else word]
         return "Noted."
 
@@ -104,6 +107,8 @@ The owner's rules come""")
         return "\n".join(f"{lines[i][0]}: {lines[i][1][:300]}" for i in best) or "No line has any of these words."
 
     def call(self, name, given, now):
+        if name in ("read", "search", "files"):
+            self.asked = self.turn
         if name == "search":
             return self.search(str(given.get("words", ""))) if isinstance(given, dict) else "Not done. It needs words."
         if name == "verdict":
@@ -154,6 +159,9 @@ The owner's rules come""")
     def work(self, job, model, now, rules, steps=40, owner=True, opening=False):
         """`owner` is whether these are the owner's words, and not a routine look. `opening` is for the words of `ask`: only verdicts of this job count then. What was read counts once the job is finished."""
         with self._alone():
+            if opening:     # what a routine look has read is news once more, so it has to be read again with every letter
+                self.known.update(dict.fromkeys(self.since, ""))
+            self.asked = -1
             self._keep(**{BROKEN: ""})        # if it breaks off, nothing goes out until another one is finished
             self.known.pop(BROKEN, None)
             self.seen, self.news, self.given = {}, set(), {}
