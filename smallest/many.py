@@ -55,9 +55,9 @@ class Office:
             news = {int(k): int(v) for k, v in re.findall(r"^Fact (\d+) is now (\d+)\.", text, re.M)}
             return [("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in news.items() if (self.desk.desk / f"letters/{k}.txt").exists()] or "Done."
         self.jobs += 1
-        self.desk.work("Look at the files.", Scripted([("files", {})], read, put_right, "Done."), NOW, "")
+        self.desk.work("Look at the files.", Scripted([("files", {})], read, put_right, "Done."), NOW, "", owner=False)
         if write:
-            self.desk.work("Write.", Scripted([("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in write.items()], "Done."), NOW, "")
+            self.desk.work("Write.", Scripted([("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in write.items()], "Done."), NOW, "", owner=False)
 
 
 def one(mail, reread, days=200, files=20, minutes=1, seed=1):

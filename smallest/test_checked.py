@@ -21,8 +21,12 @@ def desk(tmp_path):
     return d
 
 
-def job(d, *replies):
-    return d.work("Go on.", Scripted(*replies, "Done."), NOW, "")
+def job(d, *replies, says=None, rules=""):
+    """A routine look, unless the owner says something."""
+    return d.work(says or "Go on.", Scripted(*replies, "Done."), NOW, rules, owner=bool(says))
+
+
+OPEN = ("read", {"name": "letters/a.txt"})
 
 
 def plan(d, text):
@@ -70,7 +74,7 @@ def test_a_job_that_broke_off_after_reading_the_news_lets_nothing_go(desk):
     for d in (desk, Checked(desk.top)):
         with pytest.raises(Stopped, match=BROKEN):
             d.send("a.txt", READ)
-    job(desk, [("read", {"name": "files/plan.md"})], [("remove", {"name": "letters/a.txt"})])
+    job(desk, [("read", {"name": "files/plan.md"}), OPEN], [("remove", {"name": "letters/a.txt"})])
     assert not desk.unread()
 
 
@@ -97,12 +101,12 @@ def test_one_yes_is_enough_when_the_assistant_leaves_the_letter_alone(desk):
 def test_a_letter_it_changed_has_to_be_read_again(desk, does):
     plan(desk, "Set-up from 15:00.")
     with pytest.raises(Stopped, match="Read it again"):
-        desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/plan.md"})], [does]))
+        desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/plan.md"}), OPEN], [does]))
     assert not [*(desk.desk / "sent").iterdir()]
 
 
 def test_a_yes_is_only_for_the_text_the_owner_read(desk):
-    job(desk, [("write", {"name": "letters/a.txt", "text": "Set-up is from 15:00."})])
+    job(desk, [OPEN], [("write", {"name": "letters/a.txt", "text": "Set-up is from 15:00."})])
     with pytest.raises(Stopped, match="Read it again"):
         desk.send("a.txt", READ)
 
@@ -113,13 +117,18 @@ def test_a_look_that_reads_nothing_does_not_help(desk):
         desk.send("a.txt", READ, look=lambda words: job(desk))
 
 
-def test_a_letter_it_did_not_look_at_after_the_news_waits(desk):
+def test_news_counts_as_read_only_when_every_letter_was_opened_in_the_same_job(desk):
+    """The next job remembers nothing, so it has to get the news again."""
     plan(desk, "Set-up from 15:00.")
     job(desk, [("read", {"name": "files/plan.md"})])
+    job(desk, [OPEN])
+    told = []
     for d in (desk, Checked(desk.top)):
-        with pytest.raises(Stopped, match="letters/a.txt"):
-            d.send("a.txt", READ)
-    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "letters/a.txt"})]))
+        with pytest.raises(Stopped, match="files/plan.md"):
+            d.send("a.txt", READ, look=told.append)
+    assert "files/plan.md" in told[0] and f"15 · {UNREAD}" in desk.call("files", {}, NOW)
+    job(desk, [("read", {"name": "files/plan.md"}), OPEN])
+    desk.send("a.txt", READ)
 
 
 def test_known_gap_it_read_the_news_and_the_old_letter_and_left_it(desk):
@@ -175,7 +184,102 @@ def test_a_long_list_names_what_is_new_and_only_counts_the_rest(desk):
         (desk.top / f"files/old-{i}.md").write_text("Old.")
     marked = desk.call("files", {}, NOW)
     assert marked.count(UNREAD) == 60
-    job(desk, [("files", {})], [("read", {"name": f"files/old-{i}.md"}) for i in range(60)])
+    job(desk, [("files", {})], [OPEN, *(("read", {"name": f"files/old-{i}.md"}) for i in range(60))])
     plan(desk, "Set-up from 15:00.")
     listed = desk.call("files", {}, NOW)
-    assert "And 60 files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed
+    assert "And 61 files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed
+
+
+def test_what_the_owner_says_is_news_and_kept_for_the_next_job(desk):
+    job(desk, says="Set-up is from 15:00, not 13:00.")
+    with pytest.raises(Stopped, match="said/2027-02-01"):
+        desk.send("a.txt", READ)
+    said = next(n for n in desk.unread())
+    job(desk, [("read", {"name": said}), OPEN])
+    assert "15:00" in desk.call("read", {"name": said}, NOW) and desk.call("write", {"name": said, "text": "No."}, NOW).startswith("Not done")
+    desk.send("a.txt", READ)
+
+
+def test_a_changed_rule_is_news_and_an_unchanged_one_is_not(desk):
+    job(desk)
+    assert not desk.unread()
+    job(desk, rules="Never name a time.")
+    assert desk.unread() == ["said/rules.txt"]
+    job(desk, [("read", {"name": "said/rules.txt"}), OPEN], rules="Never name a time.")
+    assert not desk.unread()
+
+
+def test_a_job_that_broke_off_does_not_lose_what_the_owner_said(desk):
+    def breaks(_):
+        raise ConnectionError
+    with pytest.raises(ConnectionError):
+        job(desk, [OPEN], breaks, says="It is from 15:00.")
+    job(desk, [OPEN])
+    assert any(n.startswith("said/2027") for n in desk.unread())
+
+
+def test_a_letter_the_owner_corrects_holds_the_others_but_not_itself(desk):
+    job(desk, [("write", {"name": "letters/b.txt", "text": READ})])
+    (desk.desk / "letters/a.txt").write_text("Set-up is from 15:00.")
+    with pytest.raises(Stopped, match="letters/a.txt"):
+        desk.send("b.txt", READ)
+    desk.send("a.txt", "Set-up is from 15:00.")
+
+
+def test_a_correction_read_in_one_job_is_not_written_over_in_the_next(desk):
+    page = desk.desk / "agenda.md"
+    job(desk, [("write", {"name": "agenda.md", "text": "13:00."})])
+    page.write_text("Tobias: it is 15:00.")
+    job(desk, [("read", {"name": "agenda.md"})])
+    job(desk, [("write", {"name": "agenda.md", "text": "Tidied."})])
+    assert page.read_text() == "Tobias: it is 15:00."
+    job(desk, [("read", {"name": "agenda.md"})], [("write", {"name": "agenda.md", "text": "15:00, tidied."})])
+    with pytest.raises(Stopped, match="agenda.md"):         # it took it in, but opened no letter
+        desk.send("a.txt", READ)
+
+
+def test_a_page_the_owner_removed_is_named_and_not_made_again_unseen(desk):
+    job(desk, [("write", {"name": "agenda.md", "text": "13:00."})])
+    (desk.desk / "agenda.md").unlink()
+    job(desk, [("write", {"name": "agenda.md", "text": "13:00."})])
+    assert not (desk.desk / "agenda.md").exists() and "agenda.md · gone" in desk.call("files", {}, NOW)
+
+
+@pytest.mark.parametrize("name, data, shown", [("offer.pdf", b"%PDF-1.7\n\xe2\xe3", "can't read it"), (".DS_Store", b"\0\0\1Bud1\xff", "can't read it"),
+                                               ("mail.eml", "Café\r\n".encode("latin-1"), "Café\n")])
+def test_a_file_that_is_not_utf8_breaks_nothing(desk, name, data, shown):
+    path = desk.top / "files" / name
+    path.write_bytes(data)
+    with pytest.raises(Stopped, match=name):
+        desk.send("a.txt", READ)
+    job(desk, [("files", {}), ("search", {"words": "bytes"})], [("read", {"name": f"files/{name}"}), OPEN])
+    assert shown in desk.call("read", {"name": f"files/{name}"}, NOW)
+    path.write_bytes(data + b"x")
+    assert desk.unread() == [f"files/{name}"]
+
+
+def test_one_job_or_one_yes_at_a_time(desk):
+    other, got = Checked(desk.top), []
+
+    def meanwhile(_):
+        for d in (desk, other):
+            for does in (lambda: d.send("a.txt", READ), lambda: job(d, [OPEN])):
+                with pytest.raises(Stopped, match="working"):
+                    does()
+                got.append(1)
+        return "Done."
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [("read", {"name": "files/plan.md"}), OPEN], meanwhile)
+    assert len(got) == 4
+    other.send("a.txt", READ)           # and it knows what the other one read
+
+
+def test_reading_what_was_sent_holds_nothing_and_no_copy_is_written_over(desk):
+    for name in "bc":
+        job(desk, [("write", {"name": f"letters/{name}.txt", "text": name})])
+        desk.send(f"{name}.txt", name)
+    job(desk, [("read", {"name": "sent/2-c.txt"})])
+    (desk.desk / "sent/1-b.txt").unlink()
+    job(desk, [("write", {"name": "letters/c.txt", "text": "again"})])
+    desk.send("c.txt", "again")
+    assert sorted(p.name for p in (desk.desk / "sent").iterdir()) == ["2-c.txt", "3-c.txt"]
