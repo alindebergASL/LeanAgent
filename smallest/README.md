@@ -451,11 +451,11 @@ Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens be
 
 ## A made-up mailbox (25 December 2026, scripted only)
 
-`smallest/mailbox.py` (273 non-blank lines, 86 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
+`smallest/mailbox.py` (279 non-blank lines, 88 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
 
 - **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. What the owner really sent comes in too, in `files/sent/`. Text, HTML, invitations and forwarded mails are shown, and anything else is named as not shown. Mail from before the first day doesn't.
 - **Letters out.** A letter has its address and subject inside it, so the owner's yes covers them. The yes sends exactly that text, as an answer to the right mail, and only to the made-up mailbox. Andrew chose this on 25 December 2026, for made-up mail only. The assistant has no tool that sends.
-- **Once or not at all.** If the program stops during a yes, a letter that surely didn't go waits for another yes. If it can't tell whether the letter went, it doesn't send it again and tells the owner to look in their sent mail.
+- **Once or not at all.** If the program stops during a yes, a letter that surely didn't go waits for another yes. If it can't tell whether the letter went, it doesn't send it again and tells the owner to look in their sent mail. A yes that broke off is mended at the next look, also without a new start.
 - **A notice.** The assistant's last words of a job, or nothing if it says "Nothing new." The program adds each new letter that waits, and says so when a job fails. After three tries on the same news it stops until something new comes or the owner opens the letters.
 - **GO or WAIT.** Beside each letter stands the assistant's verdict from `checked.py`. A plain yes sends only a letter with GO. A letter with WAIT goes only if the owner saw that and says yes to it all the same. A letter without a verdict never goes; the owner sees that the assistant hasn't said, and a yes asks it again. The notice says which letters should wait and what for, and the owner answers with `say`.
 - **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. At the opening it weighs every letter again against all that came since the last time, also what a routine look had read already. That is at least one job a day if letters wait. A yes to a letter that nobody opened does the same first. The other two cost nothing without news.
@@ -493,7 +493,7 @@ The assistant is told to say so and to write a second letter, for which the owne
 - PDFs, pictures and other files in a mail are named, and the assistant is told to say that it hasn't seen them. Nothing makes sure that it does.
 - The notices were not tried on a person, and how many a real model would send is not known.
 - Whether a real model writes that second letter. That run came before the yes sent anything, with an older sentence about it in `MAIL`. The sentence about "Nothing new." is new too, because two of its twelve jobs didn't tell the owner of a call they had to make.
-- `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look.
+- `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look. Microsoft 365 is said to do this at times (learn.microsoft.com, question 1421147, found by the review).
 
 ## The question it was meant to answer
 

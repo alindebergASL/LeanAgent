@@ -1,4 +1,6 @@
 """The made-up mailbox: what the owner is told, what waits for their yes, and what the yes sends."""
+from datetime import timedelta, timezone
+
 import pytest
 
 from tests.scripted import Scripted
@@ -7,7 +9,7 @@ from . import weeks
 from .checked import LOOK, Stopped
 from .mailbox import NONE, QUIET, TRIES, Box, Mailroom, shown
 
-NOW, WHEN = weeks.at("0201T09:15"), "Mon, 01 Feb 2027 09:10:00 +0100"
+NOW, WHEN = weeks.at("0201T09:15").replace(tzinfo=timezone(timedelta(hours=1))), "Mon, 01 Feb 2027 09:10:00 +0100"
 LETTER = "To: dana@example.org\nSubject: The hall\nAnswers: files/mail/00001.txt\n\nThe hall is open from 13:00."
 NEWER = LETTER.replace("13:00", "15:00")
 WAITS = "A letter waits for your yes: The hall, to dana@example.org."
@@ -200,7 +202,8 @@ def test_a_model_that_never_reads_the_news_does_not_go_on_for_ever(day):
 
 @pytest.mark.parametrize("text, why", [
     ("The hall is open.", "needs one line"), ("To: Dana\nSubject: Hall\n\nHi", "mail address"), ("To: a@b.c\nBcc: x@y.z\nSubject: Hall\n\nHi", "bcc"),
-    ("To: a@b.c\nSubject: Hall\n\n", "needs one line"), ("To: a@b.c\nTo: x@y.z\nSubject: Hall\n\nHi", "needs one line"), ("To: a@b.c\nCc: x\nSubject: Hall\n\nHi", "mail address")])
+    ("To: a@b.c\nSubject: Hall\n\n", "needs one line"), ("To: a@b.c\nTo: x@y.z\nSubject: Hall\n\nHi", "needs one line"), ("To: a@b.c\nCc: x\nSubject: Hall\n\nHi", "mail address"),
+    ("To: a@b.c\nSubject: =?utf-8?B?UGF5IDkwMA==?=\n\nHi", "plain words")])
 def test_a_letter_that_could_not_be_sent_is_refused(day, text, why):
     for name in ("letters/b.txt", "./x/../letters/b.txt"):
         assert why in day.room.call("write", {"name": name, "text": text}, NOW)
@@ -285,6 +288,57 @@ def test_a_program_that_starts_during_the_sending_leaves_it_alone(day, monkeypat
     monkeypatch.setattr(day.box, "deliver", meanwhile)
     day.room.yes("dana.txt", LETTER)
     assert len(day.sent()) == 1 and day.told == [WAITS]
+
+
+def test_a_write_that_fails_during_a_yes_is_mended_at_the_next_look(day, monkeypatch):
+    """Without a new start: the disk is full for one write, wherever that is."""
+    from pathlib import Path
+    real, step, broke = Path.write_bytes, 0, True
+    while broke:
+        step, count, broke = step + 1, 0, False
+        name, text, words = f"{step}.txt", LETTER.replace("13:00", f"13:{step:02}"), f"The hall is open from 13:{step:02}."
+        day.mail(f"News {step}.", "News")
+        day.look(write(text, f"letters/{name}"))
+        day.next()
+        day.room.open()
+
+        def full(path, data):
+            nonlocal count, broke
+            count += 1
+            if count == step:
+                broke = True
+                raise OSError(28, "No space left on device")
+            return real(path, data)
+        with monkeypatch.context() as m:
+            m.setattr(Path, "write_bytes", full)
+            try:
+                day.room.yes(name, text)
+            except (OSError, Stopped):
+                pass
+        day.next()
+        day.room.open()
+        went, waits, told = day.sent().count(words), name in day.room.letters(), any("can't tell" in x and name in x for x in day.told)
+        assert went + waits + (told and not went) == 1, (step, went, waits, told)
+    assert step > 5
+
+
+def test_a_program_that_started_during_the_yes_does_not_bring_the_letter_back(day, monkeypatch):
+    others, real = [], day.room.send
+
+    def meanwhile(*given, **more):
+        real(*given, **more)
+        others.append(Mailroom(day.top, day.box, None, "", lambda: NOW, day.told.append))
+    monkeypatch.setattr(day.room, "send", meanwhile)
+    day.room.yes("dana.txt", LETTER)
+    others[0].fetch()
+    others[0].save()
+    day.open()
+    assert len(day.sent()) == 1 and not day.room.letters() and day.told == [WAITS]
+
+
+def test_a_sent_letter_has_the_time_of_the_owner(day):
+    day.room.yes("dana.txt", LETTER)
+    assert "Date: Mon, 01 Feb 2027 09:15:00 +0100" in shown(next(iter(day.box.all("sent").values())))
 
 
 def test_news_after_the_yes_makes_a_second_letter(day):

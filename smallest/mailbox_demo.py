@@ -3,13 +3,14 @@
     python -m smallest.mailbox_demo
 """
 import tempfile
+from datetime import timedelta, timezone
 from pathlib import Path
 
 from tests.scripted import Scripted
 
 from .checked import UNREAD, Stopped
 from .mailbox import QUIET, Box, Mailroom, shown
-from .weeks import at
+from .weeks import at as time_at
 
 MAILS = {
     "08:10": ("Dana Voss <dana@hall.example.org>", "Set-up on the 11th", "When does your crew want to come in? We need a time today."),
@@ -18,6 +19,10 @@ MAILS = {
     "13:05": ("Newsletter <news@fairs.example.org>", "Ten ideas for spring fairs", "Idea one: balloons."),
 }
 DANA = "To: dana@hall.example.org\nSubject: Re: Set-up on the 11th\nAnswers: files/mail/00001.txt\n\nHello Dana,\n\nThe tents arrive at {}, so we would like to come in then.\n\nTobias"
+
+
+def at(text):
+    return time_at(text).replace(tzinfo=timezone(timedelta(hours=1)))
 
 
 def play(top, say=print):

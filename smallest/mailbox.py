@@ -8,10 +8,10 @@ import fcntl
 import json
 import posixpath
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from email import message_from_bytes, message_from_string, policy
 from email.message import EmailMessage
-from email.utils import getaddresses, make_msgid
+from email.utils import format_datetime, getaddresses, make_msgid
 from html import unescape
 from pathlib import Path
 
@@ -101,6 +101,8 @@ def wrong(text):
         return "A letter needs one line \"To: \", one line \"Subject: \", an empty line and the text."
     if not all(re.fullmatch(r"[^@\s]+@[^@\s]+", a) for _, a in getaddresses([str(m[f]) for f in ("To", "Cc") if m[f]])):
         return "Give a mail address for everybody in \"To\" and \"Cc\"."
+    if "=?" in text.split("\n\n")[0]:
+        return "Write the address and the subject in plain words, so that the owner can read them."
 
 
 class Mailroom(Checked):
@@ -109,16 +111,13 @@ class Mailroom(Checked):
     def __init__(self, top, box, model, rules, clock, tell=lambda text: None):
         super().__init__(top)
         self.box, self.model, self.rules, self.clock, self.tell, self.kept = box, model, rules, clock, tell, self.top / "mail.json"
-        # seen: message -> its id, once fetched. given: ids of the letters that a yes sent. owed: a letter with a yes that isn't known to have gone.
+        # seen: message -> its id, once fetched. given: ids of the letters that a yes sent.
         # told: letters the owner had a notice of. tried: the news of the last job, and how often it was tried.
-        self.state = {"seen": {}, "given": [], "owed": None, "told": [], "tried": [[], 0]}
+        # owed.json has a letter with a yes that isn't known to have gone. It is read and written only while nobody else sends.
+        self.state, self.owed = {"seen": {}, "given": [], "told": [], "tried": [[], 0]}, self.top / "owed.json"
         if self.kept.exists():
             self.state = json.loads(self.kept.read_text())
-            try:
-                with self._sending():
-                    self._after_a_crash()
-            except Stopped:
-                pass
+            self._mend()
         else:       # mail from before the first day is no news, and the assistant doesn't get it
             self.state["seen"] = {n: "" for folder in ("inbox", "sent") for n in box.all(folder)}
             self.save()
@@ -137,6 +136,7 @@ class Mailroom(Checked):
 
     def fetch(self):
         """What came in, and what the owner sent. A letter that went on their yes is no news."""
+        self._mend()
         for folder, name in (("inbox", "mail"), ("sent", "sent")):
             for number, raw in self.box.all(folder).items():
                 if number not in self.state["seen"]:
@@ -227,6 +227,7 @@ class Mailroom(Checked):
             self.fetch()        # mail that came in while it was reading
         message = self._message(text)
         with self._sending():
+            self._after_a_crash()
             self._owe([name, text, message["Message-ID"], False])
             try:
                 self.send(name, text, word=word)
@@ -235,10 +236,10 @@ class Mailroom(Checked):
                 raise Stopped(f"{why} {said}".rstrip()) from None
             self._owe([name, text, message["Message-ID"], True])        # from here on it may have gone
             try:
-                self.box.deliver(message, f"{self.clock():%a, %d %b %Y %H:%M:%S} +0000")
+                self.box.deliver(message, format_datetime(self.clock()))
             except Exception:
-                if not self._went():
-                    raise Stopped(self._unsure()) from None
+                if not self._went(message["Message-ID"]):
+                    raise Stopped(self._unsure(name)) from None
             self._owe(None)
         return said
 
@@ -253,29 +254,35 @@ class Mailroom(Checked):
             yield
 
     def _owe(self, letter):
-        self.state["owed"] = letter
         if letter and letter[2] not in self.state["given"]:
             self.state["given"].append(letter[2])
-        self.save()
+            self.save()
+        save(self.owed, json.dumps(letter))
 
-    def _went(self):
-        return any(message_from_bytes(raw)["Message-ID"] == self.state["owed"][2] for raw in self.box.all("sent").values())
+    def _went(self, number):
+        return any(message_from_bytes(raw)["Message-ID"] == number for raw in self.box.all("sent").values())
 
-    def _unsure(self):
+    def _unsure(self, name):
         """It isn't sent again, since it may have gone."""
-        name = self.state["owed"][0]
         self._notice(words := f"I can't tell whether the letter {name} went out, and I won't send it again. Look in your sent mail.")
         self._owe(None)
         return words
 
+    def _mend(self):
+        """After a yes that broke off, because the program stopped or something failed. Left alone while another one sends."""
+        with suppress(Stopped), self._sending():
+            self._after_a_crash()
+
     def _after_a_crash(self):
-        """The program stopped during a yes. A letter that surely didn't go waits for another yes."""
-        if not self.state["owed"]:
+        """A letter that surely didn't go waits for another yes."""
+        owed = json.loads(self.owed.read_text()) if self.owed.exists() else None
+        if not owed:
             return
-        name, text, _, began = self.state["owed"]
+        name, text, number, began = owed
+        if self._went(number):
+            return self._owe(None)
         if began:
-            self._owe(None) if self._went() else self._unsure()
-            return
+            return self._unsure(name)
         path = self.desk / "letters" / name
         if not path.exists():
             for copy in (self.desk / "sent").glob("*"):
