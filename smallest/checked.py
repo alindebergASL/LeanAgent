@@ -1,5 +1,7 @@
 """Plain files with one check: no letter goes out while there is news that the assistant hasn't weighed against every letter that waits.
 
+The assistant can also hold a letter itself, with a line in it that begins with HOLD:.
+
 News is whatever is new, changed or gone since the assistant last read or wrote it: a file of the owner's, a page of its own that the
 owner corrected, or what the owner said. It is weighed once one job has read it and opened every letter that waits, because the next job
 remembers nothing. Nothing is listed and nothing is linked. What news means for a letter is for the assistant.
@@ -15,7 +17,8 @@ from .plain import INSTRUCTIONS, TOOLS, Plain, _tool, show
 
 UNREAD = "not read as it is now"
 LOOK = ("The owner wants to send {name}, but this is new, changed or gone: {files}. Look at the list of files, read what is new, and read every letter that waits. "
-        "Put right every letter and page it matters for. If nothing matters, change nothing.")
+        "Put right every letter and page it matters for. Hold a letter that has to wait for the owner's decision. If nothing matters, change nothing.")
+HELD = re.compile(r"^\W*hold\W*:", re.I | re.M)      # a line of the assistant's in a letter: it waits for the owner's decision
 BROKEN = "a job that was not finished"
 FOUND, LISTED = 20, 50      # lines a search shows, and how many of the owner's files the list names when all are read
 
@@ -31,6 +34,7 @@ class Stopped(Exception):
 class Checked(Plain):
     instructions = INSTRUCTIONS.replace("The owner's rules come", f"""said/ has what the owner told you in earlier jobs, and their rules. You can't write there.
 No letter can go out while something is marked "{UNREAD}". In every job, read that first and then read every letter that waits: only then does it count as read. Read a file before you use what a search shows of it, and before you write over it.
+To hold a letter until the owner has decided something, write a first line in it that begins with HOLD: and says what they have to decide. Only that line stops it: the owner may send any other letter before reading what you tell them. Take the line out once it is decided.
 The owner's rules come""")
     tools = [*TOOLS, _tool("search", "Find lines in all files by any of these words. Lines with the rarest words come first.", "words")]
     theirs = (*Plain.theirs, "said")
@@ -140,6 +144,8 @@ The owner's rules come""")
             with self._alone():
                 if not letter.exists() or show(letter) != text:
                     raise Stopped(f"{wrong} Read it again. {said or ''}".rstrip())
+                if HELD.search(text):
+                    raise Stopped("The assistant holds this letter until you have decided. Tell it what you decide, or take the HOLD line out yourself.")
                 files = self.unread(but=f"letters/{name}")
                 if not files:
                     numbers = [int(m[0]) for p in (self.desk / "sent").iterdir() if (m := re.match(r"\d+", p.name))]

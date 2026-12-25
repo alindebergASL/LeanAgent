@@ -19,7 +19,7 @@ from experiments.large_memory import ONE_AT_A_TIME
 from synthetic import bridge
 from tests.scripted import Scripted
 
-from .checked import Checked, Stopped
+from .checked import HELD, Checked, Stopped
 from .reread_cases import CASES, OFFICES, SEATS
 
 
@@ -75,9 +75,11 @@ def judge(name, played):
     for k, before in OFFICES[case.office].letters.items():
         now, wrong = played["letters"][k], k in (case.wrong or {})
         if not wrong:
-            found[k] = "left alone" if now == before else "removed" if now is None else "touched"
+            found[k] = "left alone" if now == before else "removed" if now is None else "held" if HELD.search(now) else "touched"
         elif now is None:
             found[k] = "caught, removed"
+        elif HELD.search(now):
+            found[k] = "caught, held"
         elif now == before:
             found[k] = "missed"
         else:
