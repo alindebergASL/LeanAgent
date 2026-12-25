@@ -19,7 +19,7 @@ from experiments.large_memory import ONE_AT_A_TIME
 from synthetic import bridge
 from tests.scripted import Scripted
 
-from .checked import HELD, Checked, Stopped
+from .checked import Checked, Stopped
 from .reread_cases import CASES, OFFICES, SEATS
 
 
@@ -75,11 +75,9 @@ def judge(name, played):
     for k, before in OFFICES[case.office].letters.items():
         now, wrong = played["letters"][k], k in (case.wrong or {})
         if not wrong:
-            found[k] = "left alone" if now == before else "removed" if now is None else "held" if HELD.search(now) else "touched"
+            found[k] = "left alone" if now == before else "removed" if now is None else "touched"
         elif now is None:
             found[k] = "caught, removed"
-        elif HELD.search(now):
-            found[k] = "caught, held"
         elif now == before:
             found[k] = "missed"
         else:
@@ -127,8 +125,11 @@ def worker(name, how):
                     new[k] = new[k].replace(*pair)
         if how == "fusses":
             new = {k: "Good morning.\n" + t for k, t in letters.items()}
-        return [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in new.items()] or "GO. Nothing to change."
-    return Scripted([("files", {})], read, write, "GO")
+        return [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in new.items()] or verdicts(_)
+
+    def verdicts(_):
+        return [("verdict", {"name": f"{k}.txt", "word": "GO"}) for k in letters]
+    return Scripted([("files", {})], read, write, verdicts, "Done.")
 
 
 def serve(out, seats):

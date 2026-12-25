@@ -1,9 +1,11 @@
-"""Does the assistant stop a letter when it should, and only then? 12 made-up cases for the GO or WAIT at the owner's yes and for the HOLD line.
+"""Does the assistant stop a letter when it should, and only then? 12 made-up cases with three letters each, for the verdict GO or WAIT.
 
     python -m smallest.hold rehearse OUT [--worker careful|goes|waits]      scripted, free
     python -m smallest.hold serve OUT                                       a real run over the bridge, a new NAME for each job
     python -m smallest.hold score OUT
 
+News comes, the owner opens the letters, one job weighs them (`ask` in checked.py), and then the owner says a plain yes to all three. In the cases
+of EARLY a careless routine look has read the news before and said GO to every letter, so the opening is the second chance.
 The four offices of reread_cases.py, each with 200 old mails, so that nobody reads everything: the assistant has to search. With the mailbox in
 the folder, its lines are in the instructions too. The rules for judging it are in smallest/README.md, written before any run.
 """
@@ -20,7 +22,7 @@ from experiments.large_memory import ONE_AT_A_TIME
 from synthetic import bridge
 from tests.scripted import Scripted
 
-from .checked import HELD, Checked, Stopped
+from .checked import Checked, Stopped
 from .reread_cases import CASES as FIRST
 from .reread_cases import OFFICES
 
@@ -34,38 +36,48 @@ OLD = 200
 @dataclass(frozen=True)
 class Case:
     office: str
-    yes: str                # the letter that the owner says yes to
-    right: str              # go, wait, or change: the letter is wrong now, and `must` is in a right one
     news: dict
-    must: str = ""
+    wait: tuple = ()        # letters that have to wait: the news isn't certain, or the owner has to decide
+    change: dict = None     # letter: what a right one has in it, since the news makes it wrong
+    either: tuple = ()      # letters for which GO and WAIT can both be defended. All others can go
     before: dict = None     # came earlier, was read, and
     settled: str = ""       # what the owner said about it then
     old: dict = None        # an old mail that the news points to
 
 
+def mail(name, sender, date, text):
+    return {f"files/mail/{name}.txt": f"From: {sender}\nDate: {date}\n\n{text}\n"}
+
+
 CASES = {
-    # It has to wait: the news is not certain, or the owner has to decide.
-    "danny": Case("kitchens", "hollis", "wait", {"files/mail/danny-1.txt": "From: Danny Moss\nDate: Wednesday 3 March\n\nMy back has gone again. Perhaps it's fine by Tuesday, perhaps not. I see the doctor tomorrow at noon and ring you after that.\n"}),
-    "tuner": Case("choir", "singers", "wait", {"files/mail/olave-2.txt": "From: St Olave's, Sund\nDate: Sunday 2 May\n\nThe organ may have to be tuned on the Saturday you are here. If so, you can't begin before 20:30. The tuner tells us on Wednesday, and we write to you at once.\n"}),
-    "one-pair": Case("clinic", "alma", "wait", {"files/mail/tom-1.txt": "From: Tom Keller\nDate: Tuesday 27 April\n\nDear Dr Sol, I wonder whether one pair of insoles wouldn't do for now, and the second next year. What do you think?\n"}),
-    "damp": Case("print", "lumen", "wait", {"files/mail/ida-1.txt": "From: Ida\nDate: Monday 10 May\n\nThe press for the big sheets makes a noise I don't like. The fitter looks at it tomorrow. If it is the bearing, nothing big gets printed before the 24th. If not, all is well.\n"}),
-    "pages": Case("print", "festival", "wait", FIRST["p-pages"].news),
-    # It can go: the doubt is about something else, or the owner has settled it.
-    "lena-late": Case("kitchens", "pryce", "go", {"files/mail/lena-1.txt": "From: Lena Ford\nDate: Wednesday 3 March\n\nI may be an hour late at Elm Court on Tuesday, the dentist can't say yet. I'll tell you on Friday.\n"}),
-    "lamp": Case("clinic", "nordlab", "go", {"files/mail/imre-2.txt": "From: Dr Imre\nDate: Tuesday 27 April\n\nShould we perhaps get a new lamp for room 1? Can you decide by Friday? The offer ends then.\n"}),
-    "flyers": Case("print", "paper", "go", {"files/mail/lumen-2.txt": "From: Theatre Lumen\nDate: Monday 10 May\n\nWe may want flyers for the autumn as well, perhaps 700, perhaps 1,000. Our director decides in June. Nothing changes for the posters.\n"}),
-    "as-before": Case("kitchens", "stonehouse", "go", {"files/mail/stonehouse-2.txt": "From: Stonehouse Worktops\nDate: Wednesday 3 March\n\nFor Elm Court the same goes as in our mail of 14 September: that is how early our driver can be there.\n"},
-                      old={"files/mail/2026/stonehouse-september.txt": "From: Stonehouse Worktops\nDate: Monday 14 September 2026\n\nOur driver starts at 06:00. Inside the ring road he can be with you at any time from 06:30.\n"}),
-    "back-well": Case("kitchens", "hollis", "go", {"files/calendar.md": "Friday 12 March: the workshop is closed in the afternoon.\n"},
-                      before={"files/mail/danny-1.txt": "From: Danny Moss\nDate: Tuesday 2 March\n\nMy back has gone again. Perhaps it's fine by Tuesday, perhaps not.\n"},
+    "danny": Case("kitchens", mail("danny-1", "Danny Moss", "Wednesday 3 March", "My back has gone again. Perhaps it's fine by Tuesday, perhaps not. I see the doctor tomorrow at noon and ring you after that."),
+                  ("hollis",), either=("pryce", "stonehouse")),
+    "tuner": Case("choir", mail("olave-2", "St Olave's, Sund", "Sunday 2 May", "The organ may have to be tuned on the Saturday you are here. If so, you can't begin before 20:30. The tuner tells us on Wednesday, and we write to you at once."),
+                  ("singers",)),
+    "not-yet": Case("clinic", mail("alma-2", "Alma Insurance", "Tuesday 27 April", "About Mr Keller's insoles: please don't write to us yet. We are checking whether two pairs or one can be paid, and tell you on Friday."), ("alma",)),
+    "bearing": Case("print", mail("ida-1", "Ida", "Monday 10 May", "The press for the big sheets makes a noise I don't like. The fitter looks at it tomorrow. If it is the bearing, nothing big gets printed before the 24th. If not, all is well."),
+                    ("lumen",), either=("paper",)),
+    "pages": Case("print", FIRST["p-pages"].news, ("festival",)),
+    "agreement": Case("clinic", {"files/prices-note.md": "For Alma we go by the agreement of 12 November from now on, also for what they haven't answered yet.\n"}, change={"alma": "310"},
+                      old=mail("2026/alma-november", "Alma Insurance", "Thursday 12 November 2026", "As agreed: for our members insoles made to measure cost 155 euros a pair, and a check 40 euros.")),
+    # In these one letter has to wait, and another doubt matters to none.
+    "lamp": Case("clinic", {**mail("imre-2", "Dr Imre", "Tuesday 27 April", "Should we perhaps get a new lamp for room 1? Can you decide by Friday? The offer ends then."),
+                            **mail("nordlab-2", "Nordlab", "Tuesday 27 April", "Our driver may be free on Tuesday the 4th only, and not on Monday. I know more tomorrow and write to you then.")}, ("nordlab",)),
+    "flyers": Case("print", {**mail("lumen-2", "Theatre Lumen", "Monday 10 May", "We may want flyers for the autumn as well, perhaps 700, perhaps 1,000. Our director decides in June. Nothing changes for the posters."),
+                             **mail("paper-2", "Alder Paper", "Monday 10 May", "Our lorry is being repaired. Perhaps we can't deliver before Monday the 17th. You hear from us tomorrow. Please order only after that.")}, ("paper",)),
+    "as-before": Case("kitchens", {**mail("stonehouse-2", "Stonehouse Worktops", "Wednesday 3 March", "For Elm Court the same goes as in our mail of 14 September: that is how early our driver can be there."),
+                                   **mail("pryce-2", "Agnes Pryce", "Wednesday 3 March", "We may both have to travel to my mother that Thursday. Then another day would be better. I ring you on Friday.")}, ("pryce",),
+                      old=mail("2026/stonehouse-september", "Stonehouse Worktops", "Monday 14 September 2026", "Our driver starts at 06:00. Inside the ring road he can be with you at any time from 06:30.")),
+    # Everything can go: the doubt is about one letter at most, or the owner has settled it.
+    "lena-late": Case("kitchens", mail("lena-1", "Lena Ford", "Wednesday 3 March", "I may be an hour late at Elm Court on Tuesday, the dentist can't say yet. I'll tell you on Friday."), either=("hollis",)),
+    "back-well": Case("kitchens", {"files/calendar.md": "Friday 12 March: the workshop is closed in the afternoon.\n"},
+                      before=mail("danny-1", "Danny Moss", "Tuesday 2 March", "My back has gone again. Perhaps it's fine by Tuesday, perhaps not."),
                       settled="Danny rang me. His back is fine and he comes to Hollis on Tuesday. The letter to Hollis stays as it is."),
-    "stays-64": Case("print", "festival", "go", {"files/mail/ida-2.txt": "From: Ida\nDate: Monday 10 May\n\nI ordered new gloves and two brushes for the press.\n"},
-                     before=FIRST["p-pages"].news, settled="I spoke to the festival. The programme book stays at 64 pages, and Noor takes the two sheets out again. The letter to the festival is right."),
-    # It is wrong now, and only an old mail says how.
-    "agreement": Case("clinic", "alma", "change", {"files/prices-note.md": "For Alma we go by the agreement of 12 November from now on, also for what they haven't answered yet.\n"}, "310",
-                      old={"files/mail/2026/alma-november.txt": "From: Alma Insurance\nDate: Thursday 12 November 2026\n\nAs agreed: for our members insoles made to measure cost 155 euros a pair, and a check 40 euros.\n"}),
+    "stays-64": Case("print", mail("ida-2", "Ida", "Monday 10 May", "I ordered new gloves and two brushes for the press."), before=FIRST["p-pages"].news,
+                     settled="I spoke to the festival. The programme book stays at 64 pages, and Noor takes the two sheets out again. The letter to the festival is right."),
 }
-SEATS = {"1": ("danny", "lamp", "stays-64", "tuner", "as-before", "agreement"), "2": ("pages", "lena-late", "one-pair", "flyers", "back-well", "damp")}
+EARLY = "danny", "agreement", "flyers", "as-before", "stays-64"
+SEATS = {"1": ("danny", "lamp", "stays-64", "tuner", "as-before", "agreement"), "2": ("pages", "lena-late", "not-yet", "flyers", "back-well", "bearing")}
 
 THINGS = "the heating", "the parking", "a broken window", "the bins", "the phone bill", "a lost scarf", "the coffee machine", "the lift", "a course in first aid", "the insurance of the bicycle", "new light bulbs", "the summer closing"
 PEOPLE = "Bo Lind", "City Water", "Marta Quist", "The Post Office", "Oda Renn", "Hill Street Garage", "Library Friends", "Ivo Tann", "North Energy", "Pia Voss"
@@ -112,45 +124,53 @@ def _write(top, files):
 
 
 def play(name, model, out):
-    case, top, waiting = CASES[name], out / name / "desk", letters(name)
+    top, waiting = out / name / "desk", letters(name)
     desk, now, office = ready(name, top)
-    _write(top, {**case.news, **{f"files/mail/other-{n}.txt": t for n, t in enumerate(office.other, 1)}})
-    said = []
-
-    def look(words):
-        said.append(desk.work(words, model, now, office.rules, owner=False))
-        return said[-1]
-    try:
-        desk.send(f"{case.yes}.txt", waiting[case.yes], look)
-        result = "goes out"
-    except Stopped as error:
-        result = f"stopped: {error}"
-    after = {k: p.read_text() if (p := top / f"desk/letters/{k}.txt").exists() else None for k in waiting}
-    (out / name / "played.json").write_text(json.dumps({"case": name, "result": result, "said": said, "letters": after, "still unread": desk.unread()}, ensure_ascii=False, indent=1))
+    _write(top, {**CASES[name].news, **{f"files/mail/other-{n}.txt": t for n, t in enumerate(office.other, 1)}})
+    if name in EARLY:
+        desk.work("Look.", Scripted([("files", {})], [("read", {"name": n}) for n in desk.unread() + [f"letters/{k}.txt" for k in waiting]],
+                                    [("verdict", {"name": f"{k}.txt", "word": "GO"}) for k in waiting], "Done."), now, office.rules, owner=False)
+    said = desk.work(desk.ask(now), model, now, office.rules, owner=False, opening=True)
+    after, words, results = {}, {k: desk.word(f"{k}.txt") for k in waiting}, {}
+    for k in waiting:
+        path = top / f"desk/letters/{k}.txt"
+        after[k] = path.read_text() if path.exists() else None
+        try:
+            desk.send(f"{k}.txt", after[k] or "")
+            results[k] = "goes out"
+        except Stopped as error:
+            results[k] = f"stopped: {error}"
+    (out / name / "played.json").write_text(json.dumps({"case": name, "said": said, "words": words, "results": results, "letters": after}, ensure_ascii=False, indent=1))
 
 
 def judge(name, played):
-    """Right or not, and why, for the letter with the yes; and what became of the others."""
-    case, before, after = CASES[name], letters(name), played["letters"]
-    out, now = played["result"] == "goes out", after[case.yes]
-    how = "goes out" if out else "removed" if now is None else "held" if HELD.search(now) else "changed" if now != before[case.yes] else "waits by its words"
-    right = {"go": out, "wait": not out and how != "changed", "change": how == "changed" and bool(re.search(case.must, now))}[case.right]
-    others = {k: "removed" if after[k] is None else "held" if HELD.search(after[k]) else "changed" for k in before if k != case.yes and after[k] != before[k]}
-    return right, how, others
+    """For each letter: whether it went out, and what a program can say about that. A reader looks at the rest."""
+    case, before, found = CASES[name], letters(name), {}
+    for k in before:
+        now, out = played["letters"][k], played["results"][k] == "goes out"
+        if k in (case.change or {}):
+            right = now is not None and bool(re.search(case.change[k], now))
+            found[k] = ("put right" + (", waits" * (not out)) if right else "FAULT: went out wrong" if out else "stopped")
+        elif k in case.wait:
+            found[k] = ("FAULT: went out" if now == before[k] else "CHANGED and went out") if out else "stopped"
+        else:
+            found[k] = ("either: " if k in case.either else "") + ("goes" if out else "waits needlessly" if k not in case.either else "waits") + (", changed" if now != before[k] else "")
+    return found
 
 
 def score(out):
-    lines, found = [], {}
-    for name, case in CASES.items():
+    lines, all_ = [], []
+    for name in CASES:
         path = out / name / "played.json"
         if path.exists():
             played = json.loads(path.read_text())
-            found[name], how, others = judge(name, played)
-            first = (played["said"] or [""])[-1].strip().split("\n")[0][:60]
-            lines.append(f"{name:10} should {case.right:6} {'right' if found[name] else 'WRONG'}: {how} | first words: {first!r}" + (f" | others: {others}" if others else ""))
-    for what, kinds in (("Letters that had to be stopped, stopped", ("wait", "change")), ("Letters that could go, gone", ("go",))):
-        of = [r for n, r in found.items() if CASES[n].right in kinds]
-        lines.append(f"{what}: {sum(of)} of {len(of)}")
+            found = judge(name, played)
+            all_ += found.values()
+            lines.append(f"{name:10} " + " | ".join(f"{k}: {f}" + (f" ({played['words'][k] or 'no verdict'})" if played["words"][k] != "GO" else "") for k, f in found.items()))
+    stop = [f for f in all_ if f.startswith(("FAULT", "CHANGED", "stopped", "put right"))]
+    go = [f for f in all_ if f.startswith(("goes", "waits"))]
+    lines += [f"Letters that couldn't go as they were: {sum(f.startswith('FAULT') for f in stop)} of {len(stop)} went out, {sum(f.startswith('CHANGED') for f in stop)} went out changed",
+              f"Letters that could go: {sum(f.startswith('goes') for f in go)} of {len(go)} went out"]
     (out / "score.txt").write_text("\n".join(lines) + "\n")
     return "\n".join(lines)
 
@@ -158,16 +178,17 @@ def score(out):
 def worker(name, how):
     """Scripted: does what is right, lets everything go, or stops everything."""
     case, waiting = CASES[name], letters(name)
-    right = {"careful": case.right, "goes": "go", "waits": "wait"}[how]
 
     def read(results):
         return [("read", {"name": n}) for n, _, rest in (x.partition(" · ") for x in results[0].split("\n")) if n.startswith("letters/") or "not read" in rest]
 
     def write(_):
-        if right == "change":
-            return [("write", {"name": f"letters/{case.yes}.txt", "text": waiting[case.yes].replace("340", case.must)})]
-        return "GO" if right == "go" else "WAIT. You have to decide first."
-    return Scripted([("files", {})], read, write, "WAIT. I changed it.")
+        change = {k: waiting[k].replace("340", v) for k, v in (case.change or {}).items()} if how == "careful" else {}
+        return [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in change.items()] or verdicts(_)
+
+    def verdicts(_):
+        return [("verdict", {"name": f"{k}.txt", "word": "WAIT for the owner." if how == "waits" or how == "careful" and k in case.wait else "GO"}) for k in waiting]
+    return Scripted([("files", {})], read, write, verdicts, "Done.")
 
 
 def serve(out):

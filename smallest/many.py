@@ -53,11 +53,14 @@ class Office:
                 self.arrive(minute + self.minutes)
             text = "\n".join(results)
             news = {int(k): int(v) for k, v in re.findall(r"^Fact (\d+) is now (\d+)\.", text, re.M)}
-            return [("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in news.items() if (self.desk.desk / f"letters/{k}.txt").exists()] or "Done."
+            return [("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in news.items() if (self.desk.desk / f"letters/{k}.txt").exists()] or verdicts(results)
+
+        def verdicts(_):
+            return [("verdict", {"name": f"{k}.txt", "word": "GO"}) for k in range(LETTERS) if (self.desk.desk / f"letters/{k}.txt").exists()] or "Done."
         self.jobs += 1
-        self.desk.work("Look at the files.", Scripted([("files", {})], read, put_right, "Done."), NOW, "", owner=False)
+        self.desk.work("Look at the files.", Scripted([("files", {})], read, put_right, verdicts, "Done."), NOW, "", owner=False)
         if write:
-            self.desk.work("Write.", Scripted([("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in write.items()], "Done."), NOW, "", owner=False)
+            self.desk.work("Write.", Scripted([("write", {"name": f"letters/{k}.txt", "text": f"Fact {k}: {v}"}) for k, v in write.items()], verdicts, "Done."), NOW, "", owner=False)
 
 
 def one(mail, reread, days=200, files=20, minutes=1, seed=1):
@@ -84,7 +87,6 @@ def one(mail, reread, days=200, files=20, minutes=1, seed=1):
                     nonlocal minute
                     office.job(minute)
                     minute += minutes
-                    return "GO"
                 try:
                     office.desk.send(f"{k}.txt", read[k], look if reread else None)
                     right = read[k] == f"Fact {k}: {office.facts[k]}"
