@@ -21,7 +21,7 @@ MAIL = f"""files/mail/ has the mail that came in, and files/sent/ what the owner
 A letter starts with a line "To: " and a line "Subject: ", and, if it answers a mail, a line "Answers: " with the name of that file. Then comes an empty line and the text. The owner reads it and says yes or no. After a yes it is in sent/ and in their Drafts, and they send it themselves: until it is in files/sent/ too, they haven't. If news makes such a letter wrong, say so.
 Your last words go to the owner's phone as a notice. sent/notices.md has what you told them before. If nothing new waits on them, end with only "{QUIET}"
 """
-NONE = "WAIT: the assistant hasn't said whether this can go"      # what the owner sees beside a letter without a verdict
+NONE = "WAIT: the assistant hasn't said whether this can go"      # what the owner sees beside a letter without a verdict, which never goes
 FIELDS = {"to", "cc", "subject", "answers"}
 TRIES = 3        # jobs on the same news, before it waits for something else to happen
 
@@ -219,9 +219,7 @@ class Mailroom(Checked):
         self.state["owed"] = [name, text]
         self.save()
         try:
-            if not word:
-                raise Stopped("Open the letter first, and read what the assistant says of it.")
-            self.send(name, text, word="" if word == NONE else word)
+            self.send(name, text, word=word)
         except Stopped as why:
             self.state["owed"] = None
             self.save()

@@ -308,17 +308,17 @@ def test_opening_weighs_again_what_a_routine_look_has_read(day):
     assert day.room.open()["dana.txt"][1].startswith("WAIT")       # nothing new since, so no job
 
 
-def test_a_letter_without_a_verdict_goes_only_after_the_owner_saw_that(day):
+def test_a_letter_without_a_verdict_never_goes_and_a_yes_asks_again(day):
     day.mail("Soup on Friday.", "Lunch")
     forgets = lambda: Scripted([("files", {})], [("read", {"name": "files/mail/00002.txt"}), ("read", {"name": "letters/dana.txt"})], QUIET)
     day.room.model = forgets()
     assert day.room.open() == {"dana.txt": (LETTER, NONE)}
-    for word in ("GO", ""):
+    for word in ("GO", "", NONE):
         day.room.model = forgets()
         with pytest.raises(Stopped):
             day.room.yes("dana.txt", LETTER, word)
-    day.room.model = forgets()
-    day.room.yes("dana.txt", LETTER, NONE)
+    day.next()
+    day.room.yes("dana.txt", LETTER, NONE)      # it says GO now
     assert day.drafts()
 
 

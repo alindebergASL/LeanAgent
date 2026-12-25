@@ -436,13 +436,13 @@ Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens be
 
 ## A made-up mailbox (25 December 2026, scripted only)
 
-`smallest/mailbox.py` (228 non-blank lines, 83 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
+`smallest/mailbox.py` (230 non-blank lines, 84 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
 
 - **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. What the owner really sent comes in too, in `files/sent/`. Text, HTML, invitations and forwarded mails are shown, and anything else is named as not shown. Mail from before the first day doesn't.
 - **Drafts out.** A letter has its address and subject inside it, so the owner's yes covers them. After the yes it is put in the owner's Drafts as an answer to the right mail, and the owner sends it. Nothing here can send.
 - **A notice.** The assistant's last words of a job, or nothing if it says "Nothing new." The program adds each new letter that waits, and says so when a job fails. After three tries on the same news it stops until something new comes or the owner opens the letters.
-- **GO or WAIT.** Beside each letter stands the assistant's verdict from `checked.py`. A plain yes sends only a letter with GO. A letter with WAIT, or without a verdict, goes only if the owner saw that and says yes to it all the same. The notice says which letters should wait and what for, and the owner answers with `say`.
-- **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. At the opening it weighs every letter again against all that came since the last time, also what a routine look had read already. That is at least one job a day if letters wait. The other two cost nothing without news.
+- **GO or WAIT.** Beside each letter stands the assistant's verdict from `checked.py`. A plain yes sends only a letter with GO. A letter with WAIT goes only if the owner saw that and says yes to it all the same. A letter without a verdict never goes; the owner sees that the assistant hasn't said, and a yes asks it again. The notice says which letters should wait and what for, and the owner answers with `say`.
+- **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. At the opening it weighs every letter again against all that came since the last time, also what a routine look had read already. That is at least one job a day if letters wait. A yes to a letter that nobody opened does the same first. The other two cost nothing without news.
 
 ### Where a letter should wait (`python -m smallest.mailbox_days`, 400 days, 1,200 letters a row)
 
@@ -454,8 +454,8 @@ The first version put letters straight into the owner's Drafts, from where they 
 | In Drafts, put away while something is unread | every 15 minutes | 4 | 98 | 15.2 |
 | In Drafts all the time | every 3 hours | 65 | 0 | 2.9 |
 | In Drafts, put away while something is unread | every 3 hours | 61 | 50 | 2.9 |
-| In our screen, reread at the yes | every 3 hours | 0 | 16 | 3.6 |
-| **In our screen, weighed at opening and reread at the yes** | **every 3 hours** | **0** | **0** | **3.8** |
+| In our screen, weighed at the first yes only | every 3 hours | 0 | 20 | 3.8 |
+| **In our screen, weighed at opening, and again at the yes if there is news** | **every 3 hours** | **0** | **0** | **3.8** |
 | The same | every 15 minutes | 0 | 3 | 16.0 |
 | The same | only when the owner opens | 0 | 1 | 1.1 |
 
@@ -467,7 +467,7 @@ The first version put letters straight into the owner's Drafts, from where they 
 
 So the screen helps only if the owner sends soon after the yes. The way out is that the yes itself sends. That is for Andrew to decide, since until now nothing here can send.
 
-- With 5 mails a day the marked way stopped 0 right letters, with 100 a day 37, and with 20 a day and 3 in 10 jobs failing 75. No letter was wrong at the yes in any of these.
+- With 5 mails a day the marked way stopped 0 right letters, with 100 a day 37, and with 20 a day and 3 in 10 jobs failing 78. No letter was wrong at the yes in any of these.
 - Looking more often makes nothing safer at the yes once there is a reread. It only decides how soon a notice comes. The owner waits about a minute at opening.
 - The runs found a real gap: mail that came in during the reread was not fetched before the letter went out (1 letter of 1,200). Fixed; the numbers are from after the fix.
 
