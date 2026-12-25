@@ -126,7 +126,7 @@ class Day:
         if self.busy:       # it waits until the job is done
             return self.at(self.minute + JOB / 4, lambda: self.yes(k))
         path = self.room.desk / f"letters/{k}.txt"
-        text, word = path.read_text(), self.room.word(f"{k}.txt")
+        text, word = path.read_text(), self.room.word(f"{k}.txt") or "GO"
 
         def go():
             if self.busy:

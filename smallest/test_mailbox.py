@@ -5,7 +5,7 @@ from tests.scripted import Scripted
 
 from . import weeks
 from .checked import LOOK, Stopped
-from .mailbox import QUIET, TRIES, Box, Mailroom, shown
+from .mailbox import NONE, QUIET, TRIES, Box, Mailroom, shown
 
 NOW, WHEN = weeks.at("0201T09:15"), "Mon, 01 Feb 2027 09:10:00 +0100"
 LETTER = "To: dana@example.org\nSubject: The hall\nAnswers: files/mail/00001.txt\n\nThe hall is open from 13:00."
@@ -53,6 +53,8 @@ def day(tmp_path):
     d = Day(tmp_path)
     d.mail("When can we come in?")
     assert d.look(write(LETTER))
+    d.next()
+    d.room.open()
     return d
 
 
@@ -211,14 +213,16 @@ def test_a_crash_anywhere_at_the_yes_loses_no_letter(day, where, monkeypatch):
         name, text, count = f"{step}.txt", LETTER.replace("13:00", f"1{step}:30"), [0]
         day.mail(f"News {step}.", "News")
         day.look(write(text, f"letters/{name}"))
+        day.next()
+        day.room.open()
         thing = day.box if where == "add" else day.room
         real = getattr(thing, where)
 
-        def crash(*given):
+        def crash(*given, **more):
             count[0] += 1
             if count[0] == step:
                 raise KeyboardInterrupt
-            return real(*given)
+            return real(*given, **more)
         with monkeypatch.context() as m:
             m.setattr(thing, where, crash)
             try:
@@ -286,6 +290,7 @@ def test_what_the_owner_decides_lets_it_go_and_is_told_again(day):
     day.next()
     day.room.say("Dana first.")
     assert day.told[-1] == WAITS and any("Dana first." in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))
+    day.next()
     day.room.yes("dana.txt", LETTER)
     assert day.drafts() == ["The hall is open from 13:00."]
 
@@ -301,6 +306,30 @@ def test_opening_weighs_again_what_a_routine_look_has_read(day):
     assert day.room.model.requests[0][2][0] == LOOK.format(files="files/mail/00002.txt")
     day.room.model = None
     assert day.room.open()["dana.txt"][1].startswith("WAIT")       # nothing new since, so no job
+
+
+def test_a_letter_without_a_verdict_goes_only_after_the_owner_saw_that(day):
+    day.mail("Soup on Friday.", "Lunch")
+    forgets = lambda: Scripted([("files", {})], [("read", {"name": "files/mail/00002.txt"}), ("read", {"name": "letters/dana.txt"})], QUIET)
+    day.room.model = forgets()
+    assert day.room.open() == {"dana.txt": (LETTER, NONE)}
+    for word in ("GO", ""):
+        day.room.model = forgets()
+        with pytest.raises(Stopped):
+            day.room.yes("dana.txt", LETTER, word)
+    day.room.model = forgets()
+    day.room.yes("dana.txt", LETTER, NONE)
+    assert day.drafts()
+
+
+def test_a_go_from_a_routine_look_is_weighed_again_at_a_yes_without_an_opening(day):
+    day.mail("The hall may open later, I'll know tomorrow.")
+    day.look()
+    assert day.room.word("dana.txt") == "GO"
+    day.next(word="WAIT for Dana, who knows tomorrow.")
+    with pytest.raises(Stopped, match="who knows tomorrow"):
+        day.room.yes("dana.txt", LETTER)
+    assert not day.drafts()
 
 
 PART = "From: dana@example.org\nSubject: The hall\nMIME-Version: 1.0\nContent-Type: {}\n\n{}"

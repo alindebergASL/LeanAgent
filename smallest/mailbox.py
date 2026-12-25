@@ -21,6 +21,7 @@ MAIL = f"""files/mail/ has the mail that came in, and files/sent/ what the owner
 A letter starts with a line "To: " and a line "Subject: ", and, if it answers a mail, a line "Answers: " with the name of that file. Then comes an empty line and the text. The owner reads it and says yes or no. After a yes it is in sent/ and in their Drafts, and they send it themselves: until it is in files/sent/ too, they haven't. If news makes such a letter wrong, say so.
 Your last words go to the owner's phone as a notice. sent/notices.md has what you told them before. If nothing new waits on them, end with only "{QUIET}"
 """
+NONE = "WAIT: the assistant hasn't said whether this can go"      # what the owner sees beside a letter without a verdict
 FIELDS = {"to", "cc", "subject", "answers"}
 TRIES = 3        # jobs on the same news, before it waits for something else to happen
 
@@ -198,32 +199,34 @@ class Mailroom(Checked):
 
     def open(self):
         """The owner opens the letters. First the assistant weighs them all against what came since the last time, also what it had read already.
-        Gives each letter with its verdict: GO, WAIT and what for, or nothing. A screen shows both."""
+        Gives each letter with its verdict: GO, or WAIT and what for. A screen shows both."""
         self.fetch()
         if words := self.ask(self.clock()):
             self._job(words, opening=True)
-        return {name: (text, self.word(name)) for name, text in self.letters().items()}
+        return {name: (text, self.word(name) or NONE) for name, text in self.letters().items()}
 
     def yes(self, name, text, word="GO"):
         """The owner read exactly this text, with the address and the subject, and this verdict beside it, and says yes. It goes to their Drafts, or `Stopped` says why not.
-        Returns what the assistant said if it had to look again, for the owner to read."""
+        Returns what the assistant said if it had to look again, for the owner to read. It weighs the letters as when they are opened, if anything
+        came since then or if nobody opened them."""
         if why := wrong(text):
             raise Stopped(why)
         self.fetch()
+        said = ""
+        if self.letters().get(name) == text and (words := self.ask(self.clock())):
+            said = self._job(words, aside=False, opening=True)
+            self.fetch()        # mail that came in while it was reading
         self.state["owed"] = [name, text]
         self.save()
         try:
-            said = self.send(name, text, self._reread, word)
-        except Stopped:
+            if not word:
+                raise Stopped("Open the letter first, and read what the assistant says of it.")
+            self.send(name, text, word="" if word == NONE else word)
+        except Stopped as why:
             self.state["owed"] = None
             self.save()
-            raise
+            raise Stopped(f"{why} {said}".rstrip()) from None
         self._hand_over()
-        return said
-
-    def _reread(self, words):
-        said = self._job(words, aside=False)
-        self.fetch()        # mail that came in while it was reading
         return said
 
     def no(self, name):
