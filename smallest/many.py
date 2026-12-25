@@ -84,6 +84,7 @@ def one(mail, reread, days=200, files=20, minutes=1, seed=1):
                     nonlocal minute
                     office.job(minute)
                     minute += minutes
+                    return "GO"
                 try:
                     office.desk.send(f"{k}.txt", read[k], look if reread else None)
                     right = read[k] == f"Fact {k}: {office.facts[k]}"

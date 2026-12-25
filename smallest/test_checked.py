@@ -21,9 +21,9 @@ def desk(tmp_path):
     return d
 
 
-def job(d, *replies, says=None, rules=""):
+def job(d, *replies, says=None, rules="", end="Done."):
     """A routine look, unless the owner says something."""
-    return d.work(says or "Go on.", Scripted(*replies, "Done."), NOW, rules, owner=bool(says))
+    return d.work(says or "Go on.", Scripted(*replies, end), NOW, rules, owner=bool(says))
 
 
 OPEN = ("read", {"name": "letters/a.txt"})
@@ -93,7 +93,7 @@ def test_its_own_notes_do_not_stop_it_however_they_are_named_or_written(desk):
 
 def test_one_yes_is_enough_when_the_assistant_leaves_the_letter_alone(desk):
     (desk.top / "files/lunch.txt").write_text("Soup on Friday.")
-    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"}), ("read", {"name": "letters/a.txt"})]))
+    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"}), ("read", {"name": "letters/a.txt"})], end="GO"))
     assert (desk.desk / "sent/1-a.txt").exists()
 
 
@@ -245,7 +245,7 @@ def test_a_page_the_owner_removed_is_named_and_not_made_again_unseen(desk):
     assert not (desk.desk / "agenda.md").exists() and "agenda.md · gone" in desk.call("files", {}, NOW)
 
 
-@pytest.mark.parametrize("name, data, shown", [("offer.pdf", b"%PDF-1.7\n\xe2\xe3", "can't read it"), (".DS_Store", b"\0\0\1Bud1\xff", "can't read it"),
+@pytest.mark.parametrize("name, data, shown", [("offer.pdf", b"%PDF-1.7\n\xe2\xe3", "can't read it"), ("plan.docx", b"\0\0\1Bud1\xff", "can't read it"),
                                                ("mail.eml", "Café\r\n".encode("latin-1"), "Café\n")])
 def test_a_file_that_is_not_utf8_breaks_nothing(desk, name, data, shown):
     path = desk.top / "files" / name
@@ -310,7 +310,7 @@ def test_the_owner_gets_what_the_look_said(desk):
     (desk.top / "files/offer.pdf").write_bytes(b"%PDF")
     with pytest.raises(Stopped, match="Done."):
         desk.send("a.txt", READ, look=lambda words: job(desk))
-    assert desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/offer.pdf"}), OPEN])) == "Done."
+    assert desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/offer.pdf"}), OPEN], end="GO. An offer came.")) == "GO. An offer came."
 
 
 HOLD = "HOLD: 64 pages or 72? The order says 64.\n\n"
@@ -353,3 +353,47 @@ def test_what_counts_as_a_hold(desk, line, held):
             desk.send("c.txt", text)
     else:
         desk.send("c.txt", text)
+
+
+@pytest.mark.parametrize("words, goes", [("GO", True), ("**GO.** Nothing matters.", True), ("WAIT. Milo tells us tomorrow.", False), ("Hold it until you have decided.", False),
+                                         ("Go ahead? I'm not sure.", False), ("GOOD, but wait.", False), ("", False)])
+def test_a_yes_from_before_the_look_counts_only_if_the_assistant_says_go(desk, words, goes):
+    plan(desk, "Set-up from 13:00. Perhaps 15:00.")
+    look = lambda _: job(desk, [("read", {"name": "files/plan.md"}), OPEN], end=words)
+    if goes:
+        assert desk.send("a.txt", READ, look) == words
+    else:
+        with pytest.raises(Stopped, match="doesn't say that this letter can go"):
+            desk.send("a.txt", READ, look)
+        desk.send("a.txt", READ, look)          # now the owner has read those words, and it is theirs to decide
+
+
+def test_files_a_computer_makes_are_no_news_and_no_letter(desk):
+    for name in ("files/.DS_Store", "files/~$plan.docx", "files/.git/config", "desk/letters/.DS_Store", "files/Thumbs.db"):
+        (desk.top / name).parent.mkdir(exist_ok=True)
+        (desk.top / name).write_bytes(b"\0\1")
+    assert not desk.unread() and "letters/.DS_Store" not in desk.names()
+    assert desk.call("write", {"name": ".hidden.md", "text": "x"}, NOW).startswith("Not done")
+
+
+def test_a_very_long_file_does_not_stop_the_job(desk):
+    (desk.top / "files/export.csv").write_text("hall;1,980\n" * 100_000 + "the last line;7\n")
+    shown = desk.call("read", {"name": "files/export.csv"}, NOW)
+    assert len(shown) < 51_000 and "haven't read all of it" in shown
+    assert "the last line;7" in desk.search("last")
+    job(desk, [("read", {"name": "files/export.csv"}), OPEN])
+    assert not desk.unread()
+
+
+def test_a_text_no_file_can_hold_leaves_the_page_as_it_was(desk):
+    job(desk, [("write", {"name": "notes.md", "text": "All we know."})])
+    job(desk, [("read", {"name": "notes.md"})], [("write", {"name": "notes.md", "text": "More \ud83d."})])
+    assert (desk.desk / "notes.md").read_text() == "All we know."
+
+
+def test_a_record_is_written_whole_or_not_at_all(desk, monkeypatch):
+    before = desk.path.read_text()
+    monkeypatch.setattr("os.replace", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        job(desk)
+    assert desk.path.read_text() == before

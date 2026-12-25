@@ -127,8 +127,8 @@ def worker(name, how):
                     new[k] = new[k].replace(*pair)
         if how == "fusses":
             new = {k: "Good morning.\n" + t for k, t in letters.items()}
-        return [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in new.items()] or "Nothing to change."
-    return Scripted([("files", {})], read, write, "Done.")
+        return [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in new.items()] or "GO. Nothing to change."
+    return Scripted([("files", {})], read, write, "GO")
 
 
 def serve(out, seats):
