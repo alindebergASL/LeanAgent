@@ -474,10 +474,10 @@ The assistant is told to say so and to write a second letter, for which the owne
 
 **Not shown**
 
-- The script always sees what a mail means. No real model has tried the mailbox.
+- The script always sees what a mail means. The real run of the verdicts (326bddf) had the lines of `MAIL` in its instructions, but no real model has played a day with the mailbox.
 - PDFs, pictures and other files in a mail are named, and the assistant is told to say that it hasn't seen them. Nothing makes sure that it does.
 - The notices were not tried on a person, and how many a real model would send is not known.
-- Whether a real model writes that second letter. The real-model test at 326bddf ran before the yes sent anything, with an older sentence about it in `MAIL`.
+- Whether a real model writes that second letter. That run came before the yes sent anything, with an older sentence about it in `MAIL`. The sentence about "Nothing new." is new too, because two of its twelve jobs didn't tell the owner of a call they had to make.
 - `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look.
 
 ## The question it was meant to answer
