@@ -239,18 +239,18 @@ be written twice. It is safe, but it costs tokens. That is probably why 4 of the
 
 ## Plain files with one check at approval (built after the four weeks, 24 December 2026)
 
-`smallest/checked.py` on top of `smallest/plain.py`: 211 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
+`smallest/checked.py` on top of `smallest/plain.py`: 216 non-blank lines together, against 359 for the small version, which also needs Agent Memory. The model has the
 same four file tools and a search. **One rule: no letter goes out while there is news that the assistant hasn't weighed against every letter that waits.** The assistant lists
 nothing and links nothing, so there is nothing for it to forget. What news means for a letter is its own decision.
 
-- **News** is whatever is new, changed or gone: a file of the owner's, a page of the assistant's that the owner corrected, a letter the owner corrected (for the other letters), and what the owner
+- **News** is whatever is new, changed or gone: a file of the owner's, a page of the assistant's that the owner corrected, a letter the owner corrected (for the other letters, also once it is sent), and what the owner
   said in a job or changed in the rules. The program keeps those words in `said/`, so the next job can read them.
 - **Weighed** means that one job read it and opened every letter that waits. The next job remembers nothing, so reading spread over two jobs doesn't count, and the news is marked again.
 - It can't write over or remove a file that it didn't read in the same job as it is now, nor make a page again that the owner removed.
 - What a job read counts once the job is finished. If it breaks off, nothing goes out until another one is. One job or one yes at a time, also from another program (a file lock, so not on Windows).
 - A yes counts only for the exact text the owner read, `send(name, text)`. `look=...` lets the assistant read the news first when the owner says yes. If it leaves the letter alone, that yes is enough
   and the letter goes out. If it changes the letter, the owner has to read it again.
-- A file that isn't text, such as a PDF, is shown as one that can't be read, and the assistant is told to say so. It holds letters until then.
+- A file that isn't text, such as a PDF, is shown as one that can't be read, and the assistant is told to say so. After that it holds nothing, so `send` returns what the assistant said, for the owner to see.
 
 **The recorded Sonnet run, played again through the check**, with every recorded call of plain Claude and no new model run. The files came out the same after all 12 jobs:
 
@@ -275,7 +275,7 @@ open every letter and saw no marks, so this is likely the worst case. The reread
   the extra step from the owner, but no real model has tried it.
 - An assistant that reads the news and the old letter and leaves it is not caught. The careless one shows it. Sonnet didn't do that in the four weeks.
 - Every new file has to be read whole. That is fine for ten files. See below for hundreds.
-- Two reviews by other threads of this project, at ec0fd50 and c3d10d7, found that the assistant could write over a correction unread, that news read in one job and a letter opened in the
+- Reviews by two other threads of this project, at ec0fd50, c3d10d7 and a23c440, found that the assistant could write over a correction unread, that news read in one job and a letter opened in the
   next let an old letter out, that the owner's own words didn't count as news, and that one PDF broke every job. All were reproduced and fixed. With the second reviewer's random worker, which opens
   only 7 in 10 letters, 39 of 83 wrong letters went out before. Now none of 74 do, and 101 of 361 right ones are held, also with the reread. When it opens every letter, none are held.
 

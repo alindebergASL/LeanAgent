@@ -283,3 +283,31 @@ def test_reading_what_was_sent_holds_nothing_and_no_copy_is_written_over(desk):
     job(desk, [("write", {"name": "letters/c.txt", "text": "again"})])
     desk.send("c.txt", "again")
     assert sorted(p.name for p in (desk.desk / "sent").iterdir()) == ["2-c.txt", "3-c.txt"]
+
+
+def test_a_letter_the_owner_corrected_and_sent_still_holds_the_others(desk):
+    job(desk, [("write", {"name": "letters/b.txt", "text": READ})])
+    (desk.desk / "letters/a.txt").write_text("Set-up is from 15:00.")
+    desk.send("a.txt", "Set-up is from 15:00.")
+    both = [("read", {"name": "sent/1-a.txt"}), ("read", {"name": "letters/b.txt"})]
+    for one in both:
+        job(desk, [one])
+        with pytest.raises(Stopped, match="sent/1-a.txt"):
+            desk.send("b.txt", READ)
+    assert f"sent/1-a.txt · Monday 01 February, 09:15 · {UNREAD}" in desk.call("files", {}, NOW)
+    job(desk, both)
+    (desk.desk / "sent/1-a.txt").unlink()        # tidied away once it was weighed
+    desk.send("b.txt", READ)
+
+
+def test_line_ends_of_a_web_form_hold_nothing(desk):
+    for _ in range(2):
+        job(desk, [OPEN], says="Hello.\r\nGo on.", rules="One.\r\nTwo.")
+        assert not desk.unread()
+
+
+def test_the_owner_gets_what_the_look_said(desk):
+    (desk.top / "files/offer.pdf").write_bytes(b"%PDF")
+    with pytest.raises(Stopped, match="Done."):
+        desk.send("a.txt", READ, look=lambda words: job(desk))
+    assert desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/offer.pdf"}), OPEN])) == "Done."
