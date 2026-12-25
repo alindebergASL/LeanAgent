@@ -33,23 +33,25 @@ class Stopped(Exception):
 class Checked(Plain):
     instructions = INSTRUCTIONS.replace("The owner's rules come", f"""said/ has what the owner told you in earlier jobs, and their rules. You can't write there.
 No letter can go out while something is marked "{UNREAD}". In every job, read that first and then read every letter that waits: only then does it count as read. Read a file before you use what a search shows of it, and before you write over it.
-In every job, when you have read the news and the letters, give a verdict on every letter that waits: GO if it can go out now as it stands, or WAIT and what for, such as news that isn't certain or something the owner has to decide. The owner sees it beside the letter. The list of files shows your last one.
+In every job, when you have read the news and the letters, give a verdict on every letter that waits: GO if it can go out now as it stands, or WAIT and what for, such as news that isn't certain or something the owner has to decide. The owner sees it beside the letter. The list of files shows your last one. A WAIT stays until what it is for is settled: then say SETTLED and by what, which counts as GO.
 The owner's rules come""")
     tools = [*TOOLS, _tool("search", "Find lines in all files by any of these words. Lines with the rarest words come first.", "words"),
-             _tool("verdict", "Say of one letter that waits: GO, or WAIT and what for. Read it first in this job. News that you read afterwards cancels it.", "name", "word")]
+             _tool("verdict", "Say of one letter that waits: GO, or WAIT and what for, or, after a WAIT, SETTLED and by what. Read it first in this job. News that you read afterwards cancels it.", "name", "word")]
     theirs = (*Plain.theirs, "said")
 
     def __init__(self, top):
         super().__init__(top)
         self.path = self.top / "read.json"
         self.known, self.seen, self.news = {}, {}, set()        # as last weighed; read or written in this job; what of it was news
-        self.words, self.given = {}, {}                         # letter: [mark, verdict], as they stand; and those of this job
+        self.words, self.given = {}, {}                         # letter: [mark, verdict], as they stand, or a last WAIT without a mark; and those of this job
         self.turn, self.asked = 0, -1                           # which reply this is, and the last one that asked to see something
         self.since, self.day = [], ""                           # news weighed since the owner last opened the letters, and when that was
         self._load()
 
     def _load(self):
         kept = json.loads(self.path.read_text()) if self.path.exists() else {"known": {}, "words": {}, "since": [], "day": ""}
+        if not isinstance(kept.get("words"), dict):
+            kept = {"known": kept, "words": {}, "since": [], "day": ""}         # from before the verdicts: no letter has one
         self.known, self.words, self.since, self.day = kept.values()
 
     def _keep(self, **more):
@@ -75,16 +77,22 @@ The owner's rules come""")
         path, (of, word) = self.desk / "letters" / name, self.words.get(name, ["", ""])
         return word if path.is_file() and mark(show(path)) == of else ""
 
+    def last(self, name):
+        """Its last verdict, also when that no longer counts."""
+        return self.words.get(name, ["", ""])[1]
+
     def _verdict(self, name, word):
         name, word = posixpath.normpath(name).removeprefix("letters/"), " ".join(word.split())
         path = self.names().get(f"letters/{name}")
         if not path or mark(show(path)) != self.seen.get(f"letters/{name}"):
             return "Not done. Read this letter first, as it is now, in this job."
-        if not re.fullmatch(r"GO\W*|WAIT\W+\w.*", word):
-            return "Not done. Say only GO, or WAIT and what for."
+        if not re.fullmatch(r"GO\W*|(WAIT|SETTLED)\W+\w.*", word):
+            return "Not done. Say only GO, or WAIT and what for, or SETTLED and by what."
+        if word[:2] == "GO" and self.last(name)[:4] == "WAIT":
+            return f"Not done. You last said {self.last(name)}. Say SETTLED and by what, if it is, or WAIT and what for."
         if self.asked == self.turn:
             return "Not done. You haven't seen yet what you asked for in this same reply. Give the verdict in the next one."
-        self.given[name] = [mark(show(path)), "GO" if word.startswith("GO") else word]
+        self.given[name] = [mark(show(path)), word if word[:4] == "WAIT" else "GO"]
         return "Noted."
 
     def ask(self, now):
@@ -128,7 +136,7 @@ The owner's rules come""")
             rows = [(x.rpartition(" · ")[0], x) for x in answer.split("\n")]
             old = [n for n, _ in rows if n.startswith(("files/", "said/")) and n not in unread]
             hidden = set(old) if len(old) > LISTED else set()
-            return "\n".join([x + f" · {self.word(n[8:])}" * bool(n.startswith("letters/") and self.word(n[8:])) + f" · {UNREAD}" * (n in unread) for n, x in rows if n not in hidden] + [f"{n} · gone since you last looked" for n in gone]
+            return "\n".join([x + f" · {self.last(n[8:])}" * bool(n.startswith("letters/") and (self.word(n[8:]) or self.last(n[8:])[:4] == "WAIT")) + f" · {UNREAD}" * (n in unread) for n, x in rows if n not in hidden] + [f"{n} · gone since you last looked" for n in gone]
                              + [f"And {len(hidden)} files of the owner that you have read and that haven't changed. Search finds them."] * bool(hidden))
         if name == "read" and is_now and (not file.startswith("sent/") or file in self.known):
             self._see(file, show(there[file]), is_now != self.known.get(file))
@@ -176,8 +184,11 @@ The owner's rules come""")
             if any(n.startswith("letters/") and n not in self.seen for n in self.names()):
                 self.known.update(dict.fromkeys(self.news, ""))         # not weighed against every letter, so it stays news
             self.known = {n: m for n, m in self.known.items() if not (m and n.startswith("sent/"))}
-            self.words = {**({} if self.news or opening else self.words), **self.given}        # what it said before the news no longer counts
-            self.since, self.day = ([], f"{now:%Y-%m-%d}") if opening else (sorted({*self.since, *self.news}), self.day)
+            if self.news or opening:        # what it said before the news no longer counts, but a WAIT is remembered until it is settled
+                self.words = {n: ["", word] for n, (_, word) in self.words.items() if word[:4] == "WAIT" and f"letters/{n}" in self.names()}
+            self.words.update(self.given)
+            self.day = f"{now:%Y-%m-%d}" if opening else self.day
+            self.since = [] if opening and all(self.word(n[8:]) for n in self.names() if n.startswith("letters/")) else sorted({*self.since, *self.news})
             self._keep()
             return said
 
