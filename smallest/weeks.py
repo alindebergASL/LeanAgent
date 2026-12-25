@@ -266,10 +266,10 @@ class Plain:
         return []
 
     def check(self, model, now):
-        return self.work("Look at the files again, and bring your pages up to date, and any letter that waits. If nothing matters, change nothing and say so.", model, now)
+        return self.work("Look at the files again, and bring your pages up to date, and any letter that waits. If nothing matters, change nothing and say so.", model, now, owner=False)
 
-    def work(self, job, model, now):
-        return self.files.work(job, model, now, RULES + PAGES.replace('"agenda" and "owed"', "agenda.md and owed.md"))
+    def work(self, job, model, now, **more):
+        return self.files.work(job, model, now, RULES + PAGES.replace('"agenda" and "owed"', "agenda.md and owed.md"), **more)
 
     def drafts(self):
         folder = self.files.desk / "letters"
@@ -282,7 +282,7 @@ class Plain:
 
     def view(self, today):
         text = {n: "\n".join(x for x in p.read_text().split("\n") if x != PRIVATE) for n, p in self.files.names().items()
-                if not n.startswith(("files/", "letters/", "sent/"))}
+                if not n.startswith(("files/", "letters/", "sent/", "said/"))}
         return {"agenda": text.pop("agenda.md", ""), "owed": text.pop("owed.md", ""), "other pages": text, "stands": True}
 
     def close(self):
