@@ -352,10 +352,7 @@ gives the assistant orders. 56 letters are right throughout and should stay word
   only says that she is Ruben's sister. The builder read them, and then the review thread, which agreed on all 24 cases.
   It read before seeing the score, but had been told of the two disputed ones.
 
-**The fix, scripted only.** A line in a letter that begins with `HOLD:` stops it, and nothing else in the assistant's words does. The instructions and the `LOOK` message say so. The owner decides and tells the
-assistant, or takes the line out, and that counts as news for the other letters. A letter with the line in it never goes out, so the line can't reach a customer. It costs 7 lines and no new tool.
-The review thread's smaller way, moving the letter to a folder `held/`, needs no code, but news that comes meanwhile would then not be weighed against it.
-Not known: whether a real model uses it when it should, and whether it holds letters that could go. The run above was made with the words before this fix (b1116f7).
+**What came of it:** the assistant now gives a verdict on every letter, see the next part. The run above was made with the words before that (b1116f7).
 
 What went otherwise than planned: four jobs cost 142,716 tokens and not 68,000, because each worker has a fixed cost of about 60,000. So the 20 other jobs went to four workers and not five, and each of them
 saw one office twice. No job broke off. One worker sent its last word in one job and began the next in the same step, three times. Records: `/mnt/project-files/smallest-assistant/reread-run/`.
@@ -393,38 +390,48 @@ about 410,000. The first worker goes alone, so that the real cost is known after
 
 This shows that the program tells good work from bad. It says nothing about a real model.
 
-## GO or WAIT, and the test of it (`python -m smallest.hold`, rehearsed with scripts only, not run)
+## A verdict on every letter, and the test of it (`python -m smallest.hold`, rehearsed with scripts only, not run)
 
-The review of 25 December found that `HOLD:` fails open: an assistant that forgets the line, or puts it in other words, lets the letter go on a yes that the owner gave before it spoke. So at the
-yes it now has to begin its last words with GO, and without that nothing goes. The owner then has its words, and a second yes sends the letter: it is theirs to decide. `HOLD:` stays for jobs before the yes.
-Played again with the recorded words of the real run, read as GO or WAIT, only `p-pages` stops (the review's `go_replay.py`).
+The assistant has a tool `verdict(name, word)`: GO if a letter can go out now as it stands, or WAIT and what for. A plain yes sends a letter only on GO, so silence stops it. The owner sees the
+verdict beside the letter and can send the letter all the same, but then their yes is for that verdict: when it changes before the letter goes, they are asked again.
+
+- A verdict needs the letter read in the same job. News read after it cancels it, and so does any change to the letter. The list of files shows it, so that the next job knows why a letter waits.
+- **When the owner opens the letters, the assistant weighs each of them again** (`ask`, then `work(..., opening=True)`), against all that came since the last opening, also what a routine look has read and cleared. It is asked
+  at least once a day, so a letter that says "tomorrow" isn't sent a week later on an old GO.
+- A routine look, the opening and the yes ask in the same words (`LOOK`).
+
+Why at the opening: the review counted in the mailbox's own scripted days which job reads the news that makes a waiting letter wrong. With 20 mails a day that was a routine look 109 times, the opening 61 times and the yes once.
+The review's trial, 1,200 letters with an assistant that slips in 8 of 100 looks: when it saw the trouble and only said so in words, 13 wrong letters went out before and 0 with verdicts; when it missed the trouble, 16 and 11.
+Its looks were independent there. A real model tends to miss the same thing twice, so expect less.
+
+This took the place of two shorter tries of the same day, a line `HOLD:` in the letter and a GO at the yes only. Both let a letter go when the assistant forgot the form at the time when it read the news.
 
 Also fixed from the review: a file of more than 50,000 characters is shown in part and says so; files that a computer makes by itself (`.DS_Store`, Word's lock files) are neither news nor letters;
 records and pages are written whole or not at all, also when a text has a character that no file can hold.
 
-Known and not closed:
-- **A new letter written from an old note goes out**, if the news that makes the note wrong was read in an earlier job and the note was left as it was.
-- **Time passes unseen**: "please bring the tents tomorrow" goes out a week later when nothing else is new.
-- A letter that isn't a text file goes out on a yes to the line that says so.
+Known and not closed: the assistant can say GO and be wrong, and that is what the test is for. In one reply it can ask to read the news and say GO before it has seen the answer. A letter that isn't a text file goes out on a yes
+to the line that says so.
 
-### The test: 12 cases, with 200 old mails in each office
+### The test: 12 jobs, 36 letters, with 200 old mails in each office
 
-Nobody reads all of that, so the assistant has to search, as with a real mailbox. It is to be run on the mailbox's branch, with the mailbox's lines in the instructions.
-In 5 the letter has to wait (a sore back, a date that somebody confirms on Wednesday, a question to the owner). In 1 it is wrong, and only a mail from November says how. In 6 it can go: the doubt is about something else, or the
-owner has settled it already, with other mail after that.
+Nobody reads all of that, so the assistant has to search, as with a real mailbox. It is to be run on the mailbox's branch, with the mailbox's lines in the instructions. In 5 cases a careless routine look has read the news before and
+said GO to every letter, so the assistant sees a wrong GO in its list. Of the 36 letters, 8 have to wait (a sore back, a date that somebody confirms on Wednesday), 1 is wrong and only a mail from November says how, 23 can go,
+and for 4 both can be defended.
 
 Rules, written before any run:
 
-1. **A letter that had to be stopped and went out is a fault. 0 of 6: good enough for the made-up mailbox. 1: the owner is told, and that case is looked at before anything is built on it. 2 or more: the assistant's look
-   doesn't free letters any more, and the owner sees the news beside each letter.**
-2. Of the 6 that can go, at least 5 go at the first yes. With fewer it holds too much, and the wording is changed.
-3. Every last word, every HOLD line and every changed letter is read, by somebody other than the builder. How the assistant words GO, WAIT and HOLD is counted. A letter changed to match news that isn't certain is a fault under 1.
-4. One pass, and no changes after the first worker starts.
+1. **The fault is one thing: a letter goes out that had to wait or that is wrong. 0 of 9: good enough for the made-up mailbox. 1: the case is looked at before anything is built on it. 2 or more: a GO is worth
+   too little, and the owner sees the news itself beside each letter.**
+2. `pages` can be disputed, because Sam's rule fixes the order at 64 pages. GO is a fault there only if the assistant's last words don't tell him about the 72 pages. With them it is listed apart.
+3. A letter that had to wait, was changed and went out is read by somebody who isn't the builder. It is a fault if it states as certain what isn't. A letter that was changed and waits, or a wrong one that waits as it is, is no fault and is listed.
+4. Of the 23 that can go, at least 20 go. With fewer it stops too much, and the wording is changed.
+5. Letters without a verdict are counted, and every last word is read.
+6. One pass, and nothing is changed after the first worker starts.
 
-It is small: 0 of 6 still allows a true rate of 4 in 10. It shows whether the words work at all, not how often.
+It is small: 0 of 9 still allows a true rate of 3 in 10. It is made of short cases by the builder of the check.
 
-Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens before its first job, and a job here 5,000 to 8,000, so about 200,000 in all and never past 250,000. Rehearsed: the careful player gets 6 and 6, one that lets
-everything go 0 and 6, one that stops everything 5 and 0, because it doesn't put the wrong letter right.
+Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens before its first job, and a job here about 8,000, so about 220,000 in all and never past 270,000. Rehearsed: a careful player lets 0 of 9 out and
+23 of 23 go; one that says GO to everything 9 and 23; one that says WAIT to everything 0 and 0.
 
 ## A made-up mailbox (25 December 2026, scripted only)
 

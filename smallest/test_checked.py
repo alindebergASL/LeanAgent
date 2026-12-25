@@ -12,11 +12,17 @@ READ = "Set-up is from 13:00."
 LETTER = ("write", {"name": "letters/a.txt", "text": READ})
 
 
+class Seen(Checked):
+    """The owner says yes whatever the verdict is that they saw, unless a test gives it: most tests are about the news."""
+    def send(self, name, text, look=None, word=None):
+        return super().send(name, text, look, self.word(name) if word is None else word)
+
+
 @pytest.fixture
 def desk(tmp_path):
     (tmp_path / "files").mkdir()
     (tmp_path / "files/plan.md").write_text("Set-up from 13:00.")
-    d = Checked(tmp_path)
+    d = Seen(tmp_path)
     job(d, [("read", {"name": "files/plan.md"})], [LETTER])
     return d
 
@@ -42,7 +48,7 @@ def test_a_letter_goes_out_when_nothing_is_new(desk):
                                   lambda f: (f / "plan.md").unlink(), lambda f: (f.parent / "desk/notes.md").write_text("Mine: 15:00.")])
 def test_anything_new_changed_or_gone_stops_it_also_after_a_restart(desk, news):
     news(desk.top / "files")
-    for d in (desk, Checked(desk.top)):
+    for d in (desk, Seen(desk.top)):
         with pytest.raises(Stopped):
             d.send("a.txt", READ)
     assert (desk.desk / "letters/a.txt").exists()
@@ -71,7 +77,7 @@ def test_a_job_that_broke_off_after_reading_the_news_lets_nothing_go(desk):
     plan(desk, "Set-up from 15:00.")
     with pytest.raises(ConnectionError):
         job(desk, [("read", {"name": "files/plan.md"})], breaks)
-    for d in (desk, Checked(desk.top)):
+    for d in (desk, Seen(desk.top)):
         with pytest.raises(Stopped, match=BROKEN):
             d.send("a.txt", READ)
     job(desk, [("read", {"name": "files/plan.md"}), OPEN], [("remove", {"name": "letters/a.txt"})])
@@ -93,7 +99,7 @@ def test_its_own_notes_do_not_stop_it_however_they_are_named_or_written(desk):
 
 def test_one_yes_is_enough_when_the_assistant_leaves_the_letter_alone(desk):
     (desk.top / "files/lunch.txt").write_text("Soup on Friday.")
-    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"}), ("read", {"name": "letters/a.txt"})], end="GO"))
+    desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/lunch.txt"}), ("read", {"name": "letters/a.txt"})]))
     assert (desk.desk / "sent/1-a.txt").exists()
 
 
@@ -123,7 +129,7 @@ def test_news_counts_as_read_only_when_every_letter_was_opened_in_the_same_job(d
     job(desk, [("read", {"name": "files/plan.md"})])
     job(desk, [OPEN])
     told = []
-    for d in (desk, Checked(desk.top)):
+    for d in (desk, Seen(desk.top)):
         with pytest.raises(Stopped, match="files/plan.md"):
             d.send("a.txt", READ, look=told.append)
     assert "files/plan.md" in told[0] and f"15 · {UNREAD}" in desk.call("files", {}, NOW)
@@ -259,7 +265,7 @@ def test_a_file_that_is_not_utf8_breaks_nothing(desk, name, data, shown):
 
 
 def test_one_job_or_one_yes_at_a_time(desk):
-    other, got = Checked(desk.top), []
+    other, got = Seen(desk.top), []
 
     def meanwhile(_):
         for d in (desk, other):
@@ -310,62 +316,82 @@ def test_the_owner_gets_what_the_look_said(desk):
     (desk.top / "files/offer.pdf").write_bytes(b"%PDF")
     with pytest.raises(Stopped, match="Done."):
         desk.send("a.txt", READ, look=lambda words: job(desk))
-    assert desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/offer.pdf"}), OPEN], end="GO. An offer came.")) == "GO. An offer came."
+    assert desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/offer.pdf"}), OPEN], end="An offer came.")) == "An offer came."
 
 
-HOLD = "HOLD: 64 pages or 72? The order says 64.\n\n"
+MAIL = ("read", {"name": "files/plan.md"})
 
 
-def test_words_alone_do_not_stop_a_letter_but_a_hold_line_does(desk):
+def verdict(word, name="a.txt"):
+    return ("verdict", {"name": name, "word": word})
+
+
+def test_no_letter_goes_on_a_plain_yes_without_a_go(desk):
     """The real run of 25 December: the assistant said to hold a letter, and it went out."""
-    def look(*writes):
-        return lambda words: job(desk, [("read", {"name": n}) for n in ("files/plan.md", "letters/a.txt")], *([*writes],) if writes else (), says=None)
-    plan(desk, "Set-up from 13:00. Perhaps.")
-    with pytest.raises(Stopped, match="changed this letter"):
-        desk.send("a.txt", READ, look(("write", {"name": "letters/a.txt", "text": HOLD + READ})))
-    for again in (None, look()):
-        with pytest.raises(Stopped, match="holds this letter"):
-            desk.send("a.txt", HOLD + READ, again)
-    assert not list((desk.desk / "sent").iterdir())
-    with pytest.raises(Stopped, match="isn't what you read"):
-        desk.send("a.txt", READ)                                    # the owner's page from before the hold
+    with pytest.raises(Stopped, match="gave no verdict"):
+        desk.send("a.txt", READ, word="GO")
+    job(desk, [OPEN], [verdict("WAIT. 64 pages or 72?")])
+    assert "WAIT. 64 pages or 72?" in desk.call("files", {}, NOW)
+    for d in (desk, Seen(desk.top)):
+        with pytest.raises(Stopped, match="says WAIT. 64 pages or 72"):
+            d.send("a.txt", READ, word="GO")
+    desk.send("a.txt", READ, word="WAIT. 64 pages or 72?")          # the owner saw it and sends it all the same
 
 
-def test_the_owner_can_take_the_hold_out_or_have_it_taken_out(desk):
-    job(desk, [OPEN], [("write", {"name": "letters/a.txt", "text": HOLD + READ})])
-    (desk.desk / "letters/a.txt").write_text(READ)
-    desk.send("a.txt", READ)
-    job(desk, [("write", {"name": "letters/b.txt", "text": HOLD + READ})])
-    assert "sent/1-a.txt" in desk.unread()                          # taking the line out was a decision of the owner's
-    job(desk, [("read", {"name": n}) for n in ("letters/b.txt", "sent/1-a.txt")], [("write", {"name": "letters/b.txt", "text": READ})], says="64 pages.")
-    desk.send("b.txt", READ)
-    assert len(list((desk.desk / "sent").iterdir())) == 2
-
-
-@pytest.mark.parametrize("line, held", [("HOLD: which day?", True), ("**Hold:** which day?", True), ("**HOLD**: which day?", True), ("> hold : which day?", True),
-                                        ("HOLD (Sam decides): which day?", True), ("HOLD - which day?", True), ("[HOLD] which day?", True), ("ON HOLD: which day?", True),
-                                        ("Please hold the line: we call you.", False), ("Hold the date: 9 March.", False), ("We hold: nothing.", False)])
-def test_what_counts_as_a_hold(desk, line, held):
-    text = f"Dear Ann,\n\n{line}\n"
-    job(desk, [("write", {"name": "letters/c.txt", "text": text})], [("read", {"name": n}) for n in ("letters/a.txt", "letters/c.txt")])
-    if held:
-        with pytest.raises(Stopped, match="holds"):
-            desk.send("c.txt", text)
-    else:
-        desk.send("c.txt", text)
-
-
-@pytest.mark.parametrize("words, goes", [("GO", True), ("**GO.** Nothing matters.", True), ("WAIT. Milo tells us tomorrow.", False), ("Hold it until you have decided.", False),
-                                         ("Go ahead? I'm not sure.", False), ("GOOD, but wait.", False), ("", False)])
-def test_a_yes_from_before_the_look_counts_only_if_the_assistant_says_go(desk, words, goes):
+@pytest.mark.parametrize("word, goes", [("GO", True), ("GO.", True), ("WAIT: Milo tells us tomorrow.", False), ("WAIT", None), ("GO, but ask Milo first", None), ("NO GO", None), ("go", None), ("", None)])
+def test_a_verdict_at_the_yes(desk, word, goes):
     plan(desk, "Set-up from 13:00. Perhaps 15:00.")
-    look = lambda _: job(desk, [("read", {"name": "files/plan.md"}), OPEN], end=words)
+    look = lambda _: job(desk, [MAIL, OPEN], [verdict(word)], end="GO, says the last word, which doesn't count.")
     if goes:
-        assert desk.send("a.txt", READ, look) == words
+        desk.send("a.txt", READ, look, "GO")
     else:
-        with pytest.raises(Stopped, match="doesn't say that this letter can go"):
-            desk.send("a.txt", READ, look)
-        desk.send("a.txt", READ, look)          # now the owner has read those words, and it is theirs to decide
+        with pytest.raises(Stopped, match="says WAIT: Milo" if goes is False else "gave no verdict"):
+            desk.send("a.txt", READ, look, "GO")
+        assert (desk.desk / "letters/a.txt").exists()
+
+
+def test_news_after_the_verdict_cancels_it_and_so_does_a_change(desk):
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [OPEN], [verdict("GO")], [MAIL])
+    assert desk.word("a.txt") == "" and not desk.unread()
+    job(desk, [OPEN], [verdict("GO")], [("write", {"name": "letters/a.txt", "text": "Other."})])
+    assert desk.word("a.txt") == ""
+    job(desk, [OPEN], [verdict("GO")])
+    (desk.desk / "letters/a.txt").write_text("The owner's own.")
+    assert desk.word("a.txt") == ""
+
+
+def test_a_verdict_stays_over_a_job_without_news_and_not_over_one_with_news(desk):
+    job(desk, [OPEN], [verdict("GO"), verdict("GO", "letters/../letters/a.txt")])
+    job(desk)
+    assert Seen(desk.top).word("a.txt") == "GO"
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [MAIL, OPEN])
+    assert desk.word("a.txt") == ""
+    job(desk, [OPEN], [verdict("GO")])
+    job(desk, [OPEN], says="Not today.")
+    assert desk.word("a.txt") == ""
+
+
+def test_a_verdict_needs_the_letter_read_in_this_job(desk):
+    job(desk, [verdict("GO"), verdict("GO", "b.txt")])
+    assert not desk.words
+
+
+def test_a_yes_to_one_verdict_is_no_yes_to_another(desk):
+    job(desk, [OPEN], [verdict("WAIT for Ann.")])
+    plan(desk, "Set-up from 15:00?")
+    with pytest.raises(Stopped, match="WAIT for the plan"):
+        desk.send("a.txt", READ, lambda _: job(desk, [MAIL, OPEN], [verdict("WAIT for the plan.")]), "WAIT for Ann.")
+    with pytest.raises(Stopped, match="gave no verdict"):
+        job(desk, [("write", {"name": "letters/b.txt", "text": READ})])
+        desk.send("b.txt", READ, word="WAIT for Ann.")
+
+
+def test_a_letter_without_a_verdict_gets_a_look_at_the_yes(desk):
+    told = []
+    desk.send("a.txt", READ, lambda words: told.append(words) or job(desk, [OPEN], [verdict("GO")]), "GO")
+    assert "letters/a.txt has no verdict" in told[0]
 
 
 def test_files_a_computer_makes_are_no_news_and_no_letter(desk):
@@ -397,3 +423,37 @@ def test_a_record_is_written_whole_or_not_at_all(desk, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         job(desk)
     assert desk.path.read_text() == before
+
+
+def opening(d, *replies, now=NOW):
+    return d.work(d.ask(now), Scripted(*replies, "Done."), now, "", owner=False, opening=True)
+
+
+def test_the_opening_weighs_again_what_a_routine_look_cleared(desk):
+    opening(desk, [MAIL, OPEN], [verdict("GO")])
+    assert not desk.ask(NOW)                                        # nothing came, the same day
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [MAIL, OPEN], [verdict("GO")])                        # the routine look missed what it means
+    assert "files/plan.md" in Seen(desk.top).ask(NOW)
+    opening(desk, [MAIL, OPEN], [verdict("WAIT, it is 15:00 now.")])
+    with pytest.raises(Stopped, match="15:00 now"):
+        desk.send("a.txt", READ, word="GO")
+    assert not desk.ask(NOW)
+
+
+def test_the_opening_asks_again_on_another_day_and_without_a_verdict_nothing_goes(desk):
+    opening(desk, [OPEN], [verdict("GO")])
+    tomorrow = weeks.at("0202T09:15")
+    assert "not from today" in desk.ask(tomorrow)
+    opening(desk, [OPEN], now=tomorrow)                             # it forgot the verdict, and yesterday's doesn't count
+    with pytest.raises(Stopped, match="gave no verdict"):
+        desk.send("a.txt", READ, word="GO")
+    assert desk.ask(tomorrow)
+
+
+def test_an_opening_that_broke_off_is_asked_again(desk):
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [MAIL, OPEN], [verdict("GO")])
+    with pytest.raises(ZeroDivisionError):
+        opening(desk, lambda _: 1 / 0)
+    assert "files/plan.md" in Seen(desk.top).ask(NOW)
