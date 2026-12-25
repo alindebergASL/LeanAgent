@@ -4,7 +4,7 @@ import pytest
 from tests.scripted import Scripted
 
 from . import weeks
-from .checked import Stopped
+from .checked import LOOK, Stopped
 from .mailbox import QUIET, TRIES, Box, Mailroom, shown
 
 NOW, WHEN = weeks.at("0201T09:15"), "Mon, 01 Feb 2027 09:10:00 +0100"
@@ -152,9 +152,10 @@ def test_a_job_that_fails_lets_nothing_go_tells_once_and_stops_trying(day):
         assert day.room.look() is (i < TRIES)
         day.room.model = Scripted(breaks)
         with pytest.raises(Stopped):
+            # a yes always tries, and says so when it fails
             day.room.yes("dana.txt", LETTER) if i >= TRIES else day.room.send("dana.txt", LETTER)
         day.open()
-    assert len(day.told) == 3 and "ConnectionError" in day.told[1] and f"{TRIES} times" in day.told[2] and not day.drafts()
+    assert len(day.told) == 5 and "ConnectionError" in day.told[1] and f"{TRIES} times" in day.told[2] and not day.drafts()
     day.mail("Soup on Friday.", "Lunch")
     assert day.look(write(NEWER)) and day.room.letters() == {"dana.txt": NEWER}
 
@@ -252,3 +253,29 @@ def test_the_made_up_day(tmp_path):
     room = play(tmp_path, said.append)
     assert "15:00" in next(shown(r) for r in room.box.all("sent").values()) and not room.letters()
     assert sum("NOTICE" in x for x in said) == 2 and "nothing new, and no job" in said[-1]
+
+
+@pytest.mark.parametrize("line", ["HOLD: Dana or Milo first?\n", "**HOLD:** Dana or Milo first?\n\n"])
+def test_a_held_letter_waits_for_a_decision_and_not_for_a_yes(day, line):
+    day.mail("Milo also wants the hall at 13:00.")
+    day.look(write(line + LETTER))
+    assert day.told[-1] == f"A letter waits for you to decide: The hall, to dana@example.org. {line.strip()}"
+    held = day.room.open()["dana.txt"]
+    with pytest.raises(Stopped, match="until you have decided"):
+        day.room.yes("dana.txt", held)
+    assert not day.drafts()
+    day.next(write(LETTER))
+    day.room.say("Dana first.")
+    assert day.told[-1] == WAITS and day.room.letters() == {"dana.txt": LETTER}
+    assert any("Dana first." in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))
+    day.room.yes("dana.txt", LETTER)
+    assert day.drafts() == ["The hall is open from 13:00."]
+
+
+def test_a_letter_held_during_the_reread_at_the_yes_stays_and_the_reread_uses_the_words_of_the_check(day):
+    day.mail("Milo also wants the hall at 13:00.")
+    day.next(write("HOLD: Dana or Milo first?\n" + LETTER))
+    with pytest.raises(Stopped):
+        day.room.yes("dana.txt", LETTER)
+    assert not day.drafts() and "decide" in day.told[-1]
+    assert day.room.model.requests[0][2][0] == LOOK.format(name="letters/dana.txt", files="files/mail/00002.txt")

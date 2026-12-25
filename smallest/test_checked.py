@@ -311,3 +311,44 @@ def test_the_owner_gets_what_the_look_said(desk):
     with pytest.raises(Stopped, match="Done."):
         desk.send("a.txt", READ, look=lambda words: job(desk))
     assert desk.send("a.txt", READ, look=lambda words: job(desk, [("read", {"name": "files/offer.pdf"}), OPEN])) == "Done."
+
+
+HOLD = "HOLD: 64 pages or 72? The order says 64.\n\n"
+
+
+def test_words_alone_do_not_stop_a_letter_but_a_hold_line_does(desk):
+    """The real run of 25 December: the assistant said to hold a letter, and it went out."""
+    def look(*writes):
+        return lambda words: job(desk, [("read", {"name": n}) for n in ("files/plan.md", "letters/a.txt")], *([*writes],) if writes else (), says=None)
+    plan(desk, "Set-up from 13:00. Perhaps.")
+    with pytest.raises(Stopped, match="changed this letter"):
+        desk.send("a.txt", READ, look(("write", {"name": "letters/a.txt", "text": HOLD + READ})))
+    for again in (None, look()):
+        with pytest.raises(Stopped, match="holds this letter"):
+            desk.send("a.txt", HOLD + READ, again)
+    assert not list((desk.desk / "sent").iterdir())
+    with pytest.raises(Stopped, match="isn't what you read"):
+        desk.send("a.txt", READ)                                    # the owner's page from before the hold
+
+
+def test_the_owner_can_take_the_hold_out_or_have_it_taken_out(desk):
+    job(desk, [OPEN], [("write", {"name": "letters/a.txt", "text": HOLD + READ})])
+    (desk.desk / "letters/a.txt").write_text(READ)
+    desk.send("a.txt", READ)
+    job(desk, [("write", {"name": "letters/b.txt", "text": HOLD + READ})])
+    assert "sent/1-a.txt" in desk.unread()                          # taking the line out was a decision of the owner's
+    job(desk, [("read", {"name": n}) for n in ("letters/b.txt", "sent/1-a.txt")], [("write", {"name": "letters/b.txt", "text": READ})], says="64 pages.")
+    desk.send("b.txt", READ)
+    assert len(list((desk.desk / "sent").iterdir())) == 2
+
+
+@pytest.mark.parametrize("line, held", [("HOLD: which day?", True), ("**Hold:** which day?", True), ("**HOLD**: which day?", True), ("> hold : which day?", True),
+                                        ("Please hold the line: we call you.", False), ("Hold the date: 9 March.", False), ("We hold: nothing.", False)])
+def test_what_counts_as_a_hold(desk, line, held):
+    text = f"Dear Ann,\n\n{line}\n"
+    job(desk, [("write", {"name": "letters/c.txt", "text": text})], [("read", {"name": n}) for n in ("letters/a.txt", "letters/c.txt")])
+    if held:
+        with pytest.raises(Stopped, match="holds"):
+            desk.send("c.txt", text)
+    else:
+        desk.send("c.txt", text)
