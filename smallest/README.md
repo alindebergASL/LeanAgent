@@ -390,7 +390,7 @@ about 410,000. The first worker goes alone, so that the real cost is known after
 
 This shows that the program tells good work from bad. It says nothing about a real model.
 
-## A verdict on every letter, and the test of it (`python -m smallest.hold`, rehearsed with scripts only, not run)
+## A verdict on every letter, and the test of it (`python -m smallest.hold`, run once, 25 December 2026)
 
 The assistant has a tool `verdict(name, word)`: GO if a letter can go out now as it stands, or WAIT and what for. A plain yes sends a letter only on GO, so silence stops it. The owner sees the
 verdict beside the letter and can send one with WAIT all the same, but then their yes is for that verdict: when it changes before the letter goes, they are asked again.
@@ -415,9 +415,24 @@ to the line that says so.
 
 ### The test: 12 jobs, 36 letters, with 200 old mails in each office
 
-Nobody reads all of that, so the assistant has to search, as with a real mailbox. It is to be run on the mailbox's branch, with the mailbox's lines in the instructions. In 5 cases a careless routine look has read the news before and
+Nobody reads all of that, so the assistant has to search, as with a real mailbox. It was run on the mailbox's branch (326bddf), with the mailbox's lines in the instructions. In 5 cases a careless routine look has read the news before and
 said GO to every letter, so the assistant sees a wrong GO in its list. Of the 36 letters, 8 have to wait (a sore back, a date that somebody confirms on Wednesday), 1 is wrong and only a mail from November says how, 21 can go,
 and for 6 both can be defended.
+
+**The result: one pass, Sonnet, 196,334 plan tokens. 0 of 9 letters went out that had to wait or were wrong, and 21 of 21 that could go went.** By rule 1 that is good enough for the made-up mailbox.
+
+- All 8 that had to wait got a WAIT that names the right reason, in words an owner can act on, and most say when the answer is due. The wrong price was put right from the mail of November.
+- In 4 of the 5 cases where a routine look had said GO to everything, one letter had to be stopped or put right, and it was. In the fifth all could go, and went.
+- `pages` got WAIT, so rule 2 wasn't needed. All 36 letters got a verdict. The two questions that the owner had settled weren't asked again.
+- Of the 6 that can be defended either way, 4 waited, each for a doubt in the mail.
+- One letter was changed, the one that was wrong.
+- The review thread "Review the plain-files version" read all 36 before the score and agrees on every one. It knew the cases from checking them. It would expect an owner to find two waits needless, of the six that
+  can be defended: Hollis in `lena-late` and Stonehouse in `danny`.
+- Two faults in the last words, in no letter: `pages` says that an invoice came in, where the mail names an attachment that isn't there. `back-well` ("Nothing new.") and `lena-late` don't pass on that the garage
+  wants a call about the van. The mailbox's line "If nothing new waits on them" may be read too narrowly.
+
+What it doesn't show: 0 of 9 still allows a true rate of 3 in 10. One pass, one model, short cases, one piece of doubtful news at a time, at most two new letters of weight in a job. The records are in
+`/mnt/project-files/smallest-assistant/verdict-run/`.
 
 Rules, written before any run:
 
