@@ -143,7 +143,7 @@ The owner's rules come""")
         self._new([file] * new)
 
     def _new(self, files):
-        if {*files} - self.news:
+        if files:
             self.given = {}
         self.news.update(files)
 
@@ -183,7 +183,7 @@ The owner's rules come""")
 
     def send(self, name, text, look=None, word="GO"):
         """The owner's yes to one letter, with the text and the verdict they saw, since a job may have changed both meanwhile. With `look`, which
-        does a job, the assistant reads the news first. The same letter then goes out, if the verdict is GO or still the one that the owner saw.
+        does a job, the assistant reads the news first. The same letter then goes out, if the verdict is GO or still the one that the owner saw. Without a verdict it stays.
         Returns what the assistant said in that job, for the owner."""
         letter = self.desk / "letters" / name
         said = None
@@ -192,7 +192,7 @@ The owner's rules come""")
                 if not letter.exists() or show(letter) != text:
                     raise Stopped(f"{wrong} Read it again. {said or ''}".rstrip())
                 files, verdict = self.unread(but=f"letters/{name}"), self.word(name)
-                if not files and verdict in ("GO", word):
+                if not files and verdict and verdict in ("GO", word):
                     numbers = [int(m[0]) for p in (self.desk / "sent").iterdir() if (m := re.match(r"\d+", p.name))]
                     copy = f"sent/{max(numbers, default=0) + 1}-{name.replace('/', '-')}"
                     letter.rename(self.desk / copy)
