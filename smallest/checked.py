@@ -13,11 +13,12 @@ import posixpath
 import re
 from contextlib import contextmanager
 
-from .plain import INSTRUCTIONS, TOOLS, Plain, _tool, show
+from .plain import INSTRUCTIONS, TOOLS, Plain, _tool, save, show
 
 UNREAD = "not read as it is now"
 LOOK = ("The owner wants to send {name}, but this is new, changed or gone: {files}. Look at the list of files, read what is new, and read every letter that waits. "
-        "Put right every letter and page it matters for. Hold a letter that has to wait for the owner's decision. If nothing matters, change nothing.")
+        "Put right every letter and page it matters for. Hold a letter that has to wait for the owner's decision. If nothing matters, change nothing. "
+        "Begin your last words with GO if {name} can go out now as it stands, and otherwise with WAIT and why.")
 HELD = re.compile(r"^\W*(?:(?i:hold)\W*:|(?:ON )?HOLD\b)", re.M)      # a line of the assistant's in a letter: it waits for the owner's decision
 BROKEN = "a job that was not finished"
 FOUND, LISTED = 20, 50      # lines a search shows, and how many of the owner's files the list names when all are read
@@ -95,7 +96,7 @@ The owner's rules come""")
             return "\n".join([x + f" · {UNREAD}" * (n in unread) for n, x in rows if n not in hidden] + [f"{n} · gone since you last looked" for n in gone]
                              + [f"And {len(hidden)} files of the owner that you have read and that haven't changed. Search finds them."] * bool(hidden))
         if name == "read" and is_now and (not file.startswith("sent/") or file in self.known):
-            self._see(file, answer, mark(answer) != self.known.get(file))
+            self._see(file, show(there[file]), is_now != self.known.get(file))
         elif answer == "Written.":
             self._see(file, show(self.desk / file))
         elif answer == "Removed.":
@@ -111,14 +112,14 @@ The owner's rules come""")
         path = self.desk / "said" / file
         path.parent.mkdir(exist_ok=True)
         if not path.exists() or show(path) != text:
-            path.write_text(text)
+            save(path, text)
         text = show(path)
         self._see(f"said/{file}", text, mark(text) != self.known.get(f"said/{file}"))        # this job has it in front of it
 
     def work(self, job, model, now, rules, steps=40, owner=True):
         """`owner` is whether these are the owner's words, and not a routine look. What was read counts once the job is finished."""
         with self._alone():
-            self.path.write_text(json.dumps({**self.known, BROKEN: ""}))        # if it breaks off, nothing goes out until another one is finished
+            save(self.path, json.dumps({**self.known, BROKEN: ""}))        # if it breaks off, nothing goes out until another one is finished
             self.known.pop(BROKEN, None)
             self.seen, self.news = {}, set()
             try:
@@ -132,7 +133,7 @@ The owner's rules come""")
             if any(n.startswith("letters/") and n not in self.seen for n in self.names()):
                 self.known.update(dict.fromkeys(self.news, ""))         # not weighed against every letter, so it stays news
             self.known = {n: m for n, m in self.known.items() if not (m and n.startswith("sent/"))}
-            self.path.write_text(json.dumps(self.known))
+            save(self.path, json.dumps(self.known))
             return said
 
     def send(self, name, text, look=None):
@@ -147,14 +148,16 @@ The owner's rules come""")
                 if HELD.search(text):
                     raise Stopped("The assistant holds this letter until you have decided. Tell it what you decide, or take the HOLD line out yourself.")
                 files = self.unread(but=f"letters/{name}")
+                if said is not None and not files and not re.match(r"\W*GO\b", said):       # the yes came before these words
+                    raise Stopped(f"The assistant doesn't say that this letter can go. {said}")
                 if not files:
                     numbers = [int(m[0]) for p in (self.desk / "sent").iterdir() if (m := re.match(r"\d+", p.name))]
                     copy = f"sent/{max(numbers, default=0) + 1}-{name.replace('/', '-')}"
                     letter.rename(self.desk / copy)
                     if self.known.pop(f"letters/{name}", None) != mark(text):
                         self.known[copy] = ""       # the owner's own words in it are news for the letters that still wait
-                    self.path.write_text(json.dumps(self.known))
+                    save(self.path, json.dumps(self.known))
                     return said
             if not may_look:
                 raise Stopped(f"The assistant hasn't weighed this against the letters yet: {', '.join(files)}. {said or ''}".rstrip())
-            said = look(LOOK.format(name=f"letters/{name}", files=", ".join(files)))
+            said = str(look(LOOK.format(name=f"letters/{name}", files=", ".join(files))) or "")

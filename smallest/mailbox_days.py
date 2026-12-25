@@ -82,9 +82,9 @@ class Day:
             if self.rng.random() < self.fails:
                 raise ConnectionError
             news = {int(k): v for k, v in re.findall(r"^Fact (\d) is now (\d+)\.", "\n".join(results), re.M)}
-            return [("write", {"name": f"letters/{k}.txt", "text": letter(k, v)}) for k, v in news.items() if (self.room.desk / f"letters/{k}.txt").exists()] or QUIET
+            return [("write", {"name": f"letters/{k}.txt", "text": letter(k, v)}) for k, v in news.items() if (self.room.desk / f"letters/{k}.txt").exists()] or "GO"
         self.count["jobs"] += 1
-        return Scripted([("files", {})], read, put_right, QUIET)
+        return Scripted([("files", {})], read, put_right, "GO")
 
     def look(self):
         """One look for mail. A look that falls in a job is passed over."""

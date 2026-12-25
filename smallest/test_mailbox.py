@@ -69,9 +69,19 @@ def test_a_mail_becomes_one_notice_and_after_a_yes_a_draft_that_answers_it(day):
 
 def test_news_that_does_not_matter_costs_the_owner_nothing(day):
     day.mail("Soup on Friday.", "Lunch")
-    day.next()
-    day.room.yes("dana.txt", LETTER)
+    day.next(words="GO")
+    assert day.room.yes("dana.txt", LETTER) == "GO"
     assert day.drafts() and day.told == [WAITS]
+
+
+def test_a_letter_the_assistant_does_not_let_go_waits_for_a_second_yes(day):
+    day.mail("The hall may open later, I'll know tomorrow.")
+    day.next(words="WAIT. Dana knows tomorrow.")
+    with pytest.raises(Stopped, match="Dana knows tomorrow"):
+        day.room.yes("dana.txt", LETTER)
+    assert not day.drafts() and day.told == [WAITS]       # the owner is there, and reads it on the screen
+    day.room.yes("dana.txt", LETTER)
+    assert day.drafts()
 
 
 def test_what_the_owner_opens_is_up_to_date(day):

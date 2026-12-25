@@ -48,7 +48,7 @@ def play(top, say=print):
     read = room.open()["dana.txt"]
     say(f"10:00  owner    opens the letter and is called away. It says: {read.splitlines()[6]}")
     until("10:45")
-    does({"name": "letters/dana.txt", "text": DANA.format("15:00")}, words="Milo's van comes at 15:00, not 13:00. I changed the letter to Dana. Your plan still says 13:00.")
+    does({"name": "letters/dana.txt", "text": DANA.format("15:00")}, words="WAIT. Milo's van comes at 15:00, not 13:00. I changed the letter to Dana. Your plan still says 13:00.")
     say("10:45  owner    says yes to the letter they read")
     try:
         room.yes("dana.txt", read)
