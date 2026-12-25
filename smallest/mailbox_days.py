@@ -3,7 +3,7 @@
     python -m smallest.mailbox_days [--days 400]
 
 At 8:00 three right letters wait. Mail comes in evenly until 17:00, and one mail in twenty makes one of the letters wrong. At a random time the owner
-looks, reads each letter for a minute and says yes. The assistant looks for mail every so many minutes, and a job takes it one minute.
+looks, reads each letter for a minute and says yes. Each letter is looked at again 15 minutes, 1 hour and 3 hours later, when they may send it. The assistant looks for mail every so many minutes, and a job takes it one minute.
 
     yes first  The owner says yes in a screen of ours, and the assistant reads the news before the letter goes (`Checked.send` with `look`).
     opening    The same, and the assistant also reads the news when the owner opens the letters, before they read them.
@@ -28,6 +28,7 @@ from .mailbox import QUIET, Box, Mailroom
 from .weeks import at
 
 NOW, WHEN, DAY, LETTERS, MATTERS, JOB, READS = at("0201T08:00"), "Mon, 01 Feb 2027 08:00:00 +0100", 9 * 60, 3, 1 / 20, 1, 1
+LATER = (15, 60, 180)      # minutes from the yes to the owner's own Send
 WAYS = ("yes first", "opening")
 FULL = 8       # one day in so many is played to the end, to count the jobs. The others stop when the owner is done.
 mailbox.shown = lru_cache(1000)(mailbox.shown)       # the same mail is read many times
@@ -54,7 +55,7 @@ class Day:
         self.events.sort(key=lambda e: e[0])
 
     def until(self, minute):
-        while self.events and self.events[0][0] <= minute and not (self.done and not self.full):
+        while self.events and self.events[0][0] <= minute:
             self.minute, does = self.events.pop(0)
             does()
         self.minute = minute
@@ -87,7 +88,7 @@ class Day:
 
     def look(self):
         """One look for mail. A look that falls in a job is passed over."""
-        if self.news and not self.busy:
+        if self.news and not self.busy and (self.full or not self.done):
             self.busy = True
             self.room.model = self.model()
             if not self.room.look():
@@ -127,6 +128,8 @@ class Day:
             try:
                 self.room.yes(f"{k}.txt", text)
                 self.count["right" if self.right(text) else "wrong"] += 1
+                for later in LATER:
+                    self.at(self.minute + later, lambda later=later: self.count.update([later] if not self.right(text) else []))
             except Stopped:
                 self.count["right held" if right and self.right(text) else "wrong held"] += 1
             if self.minute == began:        # no job was needed
@@ -142,7 +145,7 @@ def one(way, every, mails, days, fails=0):
     for i in range(days):
         with tempfile.TemporaryDirectory() as top:
             day = Day(top, way, every, mails, random.Random(f"{i} {mails} {every}"), fails, i % FULL == 0)
-            day.until(DAY + 60)
+            day.until(DAY + 60 + LATER[-1])
             count += day.count if i % FULL == 0 else Counter({k: v for k, v in day.count.items() if k != "jobs"})
     return count
 
@@ -157,7 +160,8 @@ def main():
         for (w, e, m, f), c in zip(cells, (x.result() for x in found)):
             print(f"{m:3} mails, {f'a look every {e:3} min' if e else 'no looks between    '}, {'3 in 10 jobs fail, ' if f else ''}{w:9}: "
                   f"sent right {c['right']:4}, sent wrong {c['wrong']:3}, right but not sent {c['right held']:3}, wrong and stopped {c['wrong held']:3}, "
-                  f"jobs a day {c['jobs'] / len(range(0, days, FULL)):4.1f}, the owner waits {c['waits'] / days:.1f} min", flush=True)
+                  f"jobs a day {c['jobs'] / len(range(0, days, FULL)):4.1f}, the owner waits {c['waits'] / days:.1f} min, "
+                  f"wrong if sent later {' '.join(str(c[x]) for x in LATER)}", flush=True)
 
 
 if __name__ == "__main__":

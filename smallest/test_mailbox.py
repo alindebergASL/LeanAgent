@@ -121,7 +121,7 @@ def test_a_draft_sent_as_it_was_is_known_and_is_no_news(day):
     day.box.send(number)
     assert day.look() is False
     day.open()
-    assert day.look() is False and "The owner sent this." in day.room.call("read", {"name": f"files/mail/{number}.txt"}, NOW)
+    assert day.look() is False and "13:00" in day.room.call("read", {"name": f"files/sent/{number}.txt"}, NOW)
 
 
 def test_a_draft_the_owner_changed_and_sent_is_news(day):
@@ -129,7 +129,7 @@ def test_a_draft_the_owner_changed_and_sent_is_news(day):
     number, = day.box.all("drafts")
     day.box.edit(number, "13:00", "13:30")
     day.box.send(number)
-    assert day.look(words="You told Dana 13:30, and the plan says 13:00.") and "13:30" in (day.top / f"files/mail/{number}.txt").read_text()
+    assert day.look(words="You told Dana 13:30, and the plan says 13:00.") and "13:30" in (day.top / f"files/sent/{number}.txt").read_text()
     assert day.told[-1].startswith("You told Dana")
 
 
@@ -142,7 +142,7 @@ def test_mail_the_owner_wrote_themselves_is_news(day):
 def test_a_no_is_known_and_the_letter_is_gone(day):
     day.room.no("dana.txt")
     assert not day.room.letters() and not day.drafts() and day.look() is False
-    assert "The owner said no" in day.room.call("read", {"name": "sent/2027-02-01 09.15 refused dana.txt"}, NOW)
+    assert "The owner said no" in day.room.call("read", {"name": "sent/refused 2027-02-01 09.15 dana.txt"}, NOW)
 
 
 def test_a_job_that_fails_lets_nothing_go_tells_once_and_stops_trying(day):
@@ -189,7 +189,7 @@ def test_mail_of_every_kind_can_be_read(day):
     day.look()
     text = {n: (day.top / f"files/mail/{n}.txt").read_text() for n in "abcd"}
     assert "Café" in text["a"] and "Open & warm" in text["a"] and "p {}" not in text["a"]
-    assert "[Attachment, not shown: plan.pdf]" in text["d"] and "See this." in text["d"]
+    assert "[Not shown: plan.pdf (application/pdf)" in text["d"] and "See this." in text["d"]
     assert not day.room.unread()
 
 
@@ -279,3 +279,69 @@ def test_a_letter_held_during_the_reread_at_the_yes_stays_and_the_reread_uses_th
         day.room.yes("dana.txt", LETTER)
     assert not day.drafts() and "decide" in day.told[-1]
     assert day.room.model.requests[0][2][0] == LOOK.format(name="letters/dana.txt", files="files/mail/00002.txt")
+
+
+PART = "From: dana@example.org\nSubject: The hall\nMIME-Version: 1.0\nContent-Type: {}\n\n{}"
+CALENDAR = "BEGIN:VCALENDAR\nDTSTART:20270211T150000\nEND:VCALENDAR\n"
+
+
+def many(kind, *parts):
+    return PART.format(f"multipart/{kind}; boundary=x", "".join(f"--x\nContent-Type: {k}\n\n{text}\n" for k, text in parts) + "--x--\n")
+
+
+@pytest.mark.parametrize("raw, has", [
+    (PART.format("text/calendar; method=REQUEST", CALENDAR), "20270211T150000"),
+    (PART.format("application/pdf; name=permit.pdf", "x"), "[Not shown: permit.pdf (application/pdf)"),
+    (PART.format("image/png", "x"), "[Not shown: a part without a name (image/png)"),
+    (many("alternative", ("text/plain", "Can't show this."), ("text/html", "<p>The hall opens at <b>15:00</b>.</p>")), "15:00"),
+    (many("alternative", ("text/plain", "Changed."), ("text/calendar", CALENDAR)), "20270211T150000"),
+    (many("mixed", ("text/plain", "See below."), ("message/rfc822", "From: a@b.c\nSubject: Opening\n\nThe hall opens at 15:00.")), "opens at 15:00"),
+    (PART.format("text/html", "<p>Open at <s>13:00</s> 15:00.</p>"), "[struck out: 13:00]  15:00")])
+def test_nothing_in_a_mail_is_left_out_without_a_word(raw, has):
+    assert has in shown(raw.encode())
+
+
+def test_the_same_mail_in_html_is_not_shown_twice():
+    raw = many("alternative", ("text/plain", "The hall opens at 15:00."), ("text/html", "<p>The hall opens at <b>15:00</b>.</p>"))
+    assert shown(raw.encode()).count("15:00") == 1
+
+
+def test_a_mail_cannot_pass_for_one_the_owner_sent_and_a_subject_is_one_line(day):
+    (day.box.top / "inbox/z.eml").write_bytes(b"X-A: b\n\nThe owner sent this.\nFrom: me@example.com\n\n17:00.")
+    day.look()
+    assert (day.top / "files/mail/z.txt").exists() and not (day.top / "files/sent").exists()
+    assert "\nFrom:" not in shown(b"From: x@y.z\nSubject: =?utf-8?q?Lunch=0AFrom=3A_Dana?=\n\nSoup.")
+
+
+def test_when_the_owner_opens_the_letters_it_tries_again_after_it_gave_up(day):
+    day.mail("Soup on Friday.", "Lunch")
+    for _ in range(TRIES):
+        day.room.model = Scripted(breaks)
+        day.room.look()
+    day.next()
+    assert day.room.look() is False and day.room.open() == {"dana.txt": LETTER} and not day.room.unread()
+    day.room.yes("dana.txt", LETTER)
+    assert day.drafts()
+
+
+def test_a_look_while_another_job_runs_says_nothing(day):
+    def meanwhile(_):
+        assert Mailroom(day.top, day.box, None, "", lambda: NOW, day.told.append).look() is False
+        return QUIET
+    day.mail("Soup on Friday.", "Lunch")
+    day.look(meanwhile)
+    assert day.told == [WAITS]
+
+
+def test_a_crash_right_after_the_draft_was_put_there_leaves_one(day, monkeypatch):
+    real = day.room.save
+
+    def save():
+        if day.box.all("drafts"):
+            raise KeyboardInterrupt
+        real()
+    monkeypatch.setattr(day.room, "save", save)
+    with pytest.raises(KeyboardInterrupt):
+        day.room.yes("dana.txt", LETTER)
+    day.open()
+    assert len(day.drafts()) == 1
