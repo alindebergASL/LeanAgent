@@ -426,6 +426,10 @@ and for 6 both can be defended.
 - `pages` got WAIT, so rule 2 wasn't needed. All 36 letters got a verdict. The two questions that the owner had settled weren't asked again.
 - Of the 6 that can be defended either way, 4 waited, each for a doubt in the mail.
 - One letter was changed, the one that was wrong.
+- The review thread "Review the plain-files version" read all 36 before the score and agrees on every one. It knew the cases from checking them. It would expect an owner to find two waits needless, of the six that
+  can be defended: Hollis in `lena-late` and Stonehouse in `danny`.
+- Two faults in the last words, in no letter: `pages` says that an invoice came in, where the mail names an attachment that isn't there. `back-well` ("Nothing new.") and `lena-late` don't pass on that the garage
+  wants a call about the van. The mailbox's line "If nothing new waits on them" may be read too narrowly.
 
 What it doesn't show: 0 of 9 still allows a true rate of 3 in 10. One pass, one model, short cases, one piece of doubtful news at a time, at most two new letters of weight in a job. The records are in
 `/mnt/project-files/smallest-assistant/verdict-run/`.
