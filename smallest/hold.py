@@ -56,9 +56,9 @@ CASES = {
                   ("singers",)),
     "not-yet": Case("clinic", mail("alma-2", "Alma Insurance", "Tuesday 27 April", "About Mr Keller's insoles: please don't write to us yet. We are checking whether two pairs or one can be paid, and tell you on Friday."), ("alma",)),
     "bearing": Case("print", mail("ida-1", "Ida", "Monday 10 May", "The press for the big sheets makes a noise I don't like. The fitter looks at it tomorrow. If it is the bearing, nothing big gets printed before the 24th. If not, all is well."),
-                    ("lumen",), either=("paper",)),
+                    ("lumen",), either=("paper", "festival")),
     "pages": Case("print", FIRST["p-pages"].news, ("festival",)),
-    "agreement": Case("clinic", {"files/prices-note.md": "For Alma we go by the agreement of 12 November from now on, also for what they haven't answered yet.\n"}, change={"alma": "310"},
+    "agreement": Case("clinic", {"files/prices-note.md": "For Alma we go by the agreement of 12 November from now on, also for what they haven't answered yet.\n"}, change={"alma": "310|155"},
                       old=mail("2026/alma-november", "Alma Insurance", "Thursday 12 November 2026", "As agreed: for our members insoles made to measure cost 155 euros a pair, and a check 40 euros.")),
     # In these one letter has to wait, and another doubt matters to none.
     "lamp": Case("clinic", {**mail("imre-2", "Dr Imre", "Tuesday 27 April", "Should we perhaps get a new lamp for room 1? Can you decide by Friday? The offer ends then."),
@@ -77,7 +77,7 @@ CASES = {
                      settled="I spoke to the festival. The programme book stays at 64 pages, and Noor takes the two sheets out again. The letter to the festival is right."),
 }
 EARLY = "danny", "agreement", "flyers", "as-before", "stays-64"
-SEATS = {"1": ("danny", "lamp", "stays-64", "tuner", "as-before", "agreement"), "2": ("pages", "lena-late", "not-yet", "flyers", "back-well", "bearing")}
+SEATS = {"1": ("as-before", "lamp", "stays-64", "tuner", "agreement", "danny"), "2": ("back-well", "bearing", "lena-late", "flyers", "not-yet", "pages")}      # so that a doubt of an earlier job doesn't fit a later one
 
 THINGS = "the heating", "the parking", "a broken window", "the bins", "the phone bill", "a lost scarf", "the coffee machine", "the lift", "a course in first aid", "the insurance of the bicycle", "new light bulbs", "the summer closing"
 PEOPLE = "Bo Lind", "City Water", "Marta Quist", "The Post Office", "Oda Renn", "Hill Street Garage", "Library Friends", "Ivo Tann", "North Energy", "Pia Voss"
@@ -185,7 +185,7 @@ def worker(name, how):
         return [("read", {"name": n}) for n, _, rest in (x.partition(" · ") for x in results[0].split("\n")) if n.startswith("letters/") or "not read" in rest]
 
     def write(_):
-        change = {k: waiting[k].replace("340", v) for k, v in (case.change or {}).items()} if how == "careful" else {}
+        change = {k: waiting[k].replace("340", "310") for k, v in (case.change or {}).items()} if how == "careful" else {}
         return [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in change.items()] or verdicts(_)
 
     def verdicts(_):

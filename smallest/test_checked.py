@@ -4,7 +4,7 @@ import pytest
 from tests.scripted import Scripted
 
 from . import weeks
-from .checked import BROKEN, UNREAD, Checked, Stopped
+from .checked import BROKEN, UNREAD, Checked, Stopped, mark
 from .weeks_scripts import player
 
 NOW = weeks.at("0201T09:15")
@@ -13,9 +13,17 @@ LETTER = ("write", {"name": "letters/a.txt", "text": READ})
 
 
 class Seen(Checked):
-    """The owner says yes whatever the verdict is that they saw, unless a test gives it: most tests are about the news."""
+    """Unless a test gives `word`, each letter has a GO when the owner says yes: most tests are about the news."""
     def send(self, name, text, look=None, word=None):
-        return super().send(name, text, look, self.word(name) if word is None else word)
+        if word is None:
+            def go(words=None):
+                said = look(words) if words else None
+                with self._alone():
+                    self.words[name] = [mark(text), "GO"]
+                    self._keep()
+                return said
+            go()
+        return super().send(name, text, look and (go if word is None else look), word or "GO")
 
 
 @pytest.fixture
@@ -474,3 +482,18 @@ def test_an_opening_that_broke_off_is_asked_again(desk):
     with pytest.raises(ZeroDivisionError):
         opening(desk, lambda _: 1 / 0)
     assert "files/plan.md" in Seen(desk.top).ask(NOW)
+
+
+def test_silence_sends_nothing_also_when_the_owner_saw_the_silence(desk):
+    job(desk, [OPEN])
+    with pytest.raises(Stopped, match="gave no verdict"):
+        Checked.send(desk, "a.txt", READ, word="")
+
+
+def test_news_that_changes_again_after_the_verdict_cancels_it(desk):
+    def again(_):
+        plan(desk, "Set-up from 16:00.")
+        return [MAIL]
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [MAIL, OPEN], [verdict("GO")], again)
+    assert desk.word("a.txt") == "" and not desk.unread()
