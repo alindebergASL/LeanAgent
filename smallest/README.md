@@ -412,7 +412,7 @@ This took the place of two shorter tries of the same day, a line `HOLD:` in the 
 Also fixed from the review: a file of more than 50,000 characters is shown in part and says so; files that a computer makes by itself (`.DS_Store`, Word's lock files) are neither news nor letters;
 records and pages are written whole or not at all, also when a text has a character that no file can hold.
 
-Known and not closed: the assistant can say GO and be wrong, and that is what the test is for. After a long absence the opening may name more files than one job can read. `send` by itself also takes a GO from a routine look, so whatever calls
+Known and not closed: the assistant can say GO and be wrong, and that is what the test is for. With two doubts about one letter, it can say SETTLED when only one of them is. After a long absence the opening may name more files than one job can read. `send` by itself also takes a GO from a routine look, so whatever calls
 it has to go through `ask` first. A letter that isn't a text file goes out on a yes
 to the line that says so.
 
