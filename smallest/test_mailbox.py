@@ -97,7 +97,6 @@ def test_mail_that_comes_in_while_it_reads_at_the_yes_stops_it(day):
 
     def late(_):
         day.mail("The hall opens at 15:00.")
-        day.room.fetch()
         return QUIET
     day.next(late)
     with pytest.raises(Stopped, match="00003"):
@@ -143,7 +142,7 @@ def test_mail_the_owner_wrote_themselves_is_news(day):
 def test_a_no_is_known_and_the_letter_is_gone(day):
     day.room.no("dana.txt")
     assert not day.room.letters() and not day.drafts() and day.look() is False
-    assert "The owner said no" in day.room.call("read", {"name": "sent/2-refused-dana.txt"}, NOW)
+    assert "The owner said no" in day.room.call("read", {"name": "sent/2027-02-01 09.15 refused dana.txt"}, NOW)
 
 
 def test_a_job_that_fails_lets_nothing_go_tells_once_and_stops_trying(day):
@@ -190,7 +189,7 @@ def test_mail_of_every_kind_can_be_read(day):
     text = {n: (day.top / f"files/mail/{n}.txt").read_text() for n in "abcd"}
     assert "Café" in text["a"] and "Open & warm" in text["a"] and "p {}" not in text["a"]
     assert "[Attachment, not shown: plan.pdf]" in text["d"] and "See this." in text["d"]
-    assert not day.room.waiting()
+    assert not day.room.unread()
 
 
 @pytest.mark.parametrize("where", ["add", "save", "send"])
@@ -225,10 +224,31 @@ def test_mail_from_before_the_first_day_is_left_alone(tmp_path):
     assert d.look()
 
 
-def test_news_that_one_job_read_is_named_again_until_the_letters_were_looked_at(day):
-    """Else a second job could open only the letter, and know nothing of the news."""
+def test_news_is_named_again_until_one_job_read_it_and_every_letter(day):
     day.mail("The hall opens at 15:00.")
     day.look(letters=False)
     day.room.model = model = Scripted([("read", {"name": "files/mail/00002.txt"}), ("read", {"name": "letters/dana.txt"})], [write(NEWER)], QUIET)
-    assert day.room.look() and "files/mail/00002.txt, letters/dana.txt" in model.requests[0][2][0]
-    assert day.room.letters() == {"dana.txt": NEWER} and day.room.state["since"] == []
+    assert day.room.look() and "gone: files/mail/00002.txt. Look" in model.requests[0][2][0]
+    assert day.room.letters() == {"dana.txt": NEWER} and not day.room.unread()
+
+
+def test_a_routine_look_is_not_kept_as_the_words_of_the_owner(day):
+    assert [n for n in day.room.names() if n.startswith("said/")] == ["said/rules.txt"]
+
+
+def test_a_yes_during_a_job_waits(day):
+    def owner(_):
+        with pytest.raises(Stopped, match="working"):
+            Mailroom(day.top, day.box, None, "", lambda: NOW).yes("dana.txt", LETTER)
+        return QUIET
+    day.mail("The hall opens at 15:00.")
+    day.look(owner)
+    assert day.room.letters() and not day.drafts()
+
+
+def test_the_made_up_day(tmp_path):
+    from .mailbox_demo import play
+    said = []
+    room = play(tmp_path, said.append)
+    assert "15:00" in next(shown(r) for r in room.box.all("sent").values()) and not room.letters()
+    assert sum("NOTICE" in x for x in said) == 2 and "nothing new, and no job" in said[-1]
