@@ -353,7 +353,8 @@ The first version put letters straight into the owner's Drafts, from where they 
 
 **Not shown**
 
-- The script always sees what a mail means. No real model has tried any of this.
+- The script always sees what a mail means. No real model has tried the mailbox. The real run of the reread in `checked.py` used other words and instructions than the mailbox does, so its result doesn't carry over.
+- **Known fault, not fixed:** if the assistant leaves a letter as it is but says "hold this until you have decided", the letter still goes to Drafts after the yes. The owner gets those words as a notice, but nothing stops the letter. The fault is in `send` of `checked.py`.
 - Between the yes and the owner's own Send a draft can still go stale. The assistant sees the news and can say so, but nothing stops the draft.
 - Attachments are named, not read. The notices were not tried on a person, and how many a real model would send is not known.
 - `Box` is folders on disk. A real mailbox may change ids and headers of a draft, and would then show the owner's sent letter as news, which costs a job and is safe.
