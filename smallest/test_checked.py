@@ -441,8 +441,25 @@ def test_the_opening_weighs_again_what_a_routine_look_cleared(desk):
     assert not desk.ask(NOW)
 
 
+def test_an_opening_that_does_not_open_the_news_again_lets_nothing_go(desk):
+    opening(desk, [MAIL, OPEN], [verdict("GO")])
+    plan(desk, "Set-up from 15:00.")
+    job(desk, [MAIL, OPEN], [verdict("GO")])
+    opening(desk, [("files", {}), OPEN], [verdict("GO")])
+    with pytest.raises(Stopped, match="files/plan.md"):
+        desk.send("a.txt", READ, word="GO")
+
+
+@pytest.mark.parametrize("ask", [MAIL, ("search", {"words": "set-up"}), ("files", {})])
+def test_a_verdict_in_the_reply_that_asks_for_something_is_refused(desk, ask):
+    job(desk, [OPEN], [ask, verdict("GO")])
+    assert desk.word("a.txt") == ""
+    job(desk, [OPEN], [ask, verdict("GO")], [verdict("GO")])
+    assert desk.word("a.txt") == "GO"
+
+
 def test_the_opening_asks_again_on_another_day_and_without_a_verdict_nothing_goes(desk):
-    opening(desk, [OPEN], [verdict("GO")])
+    opening(desk, [MAIL, OPEN], [verdict("GO")])
     tomorrow = weeks.at("0202T09:15")
     assert "not from today" in desk.ask(tomorrow)
     opening(desk, [OPEN], now=tomorrow)                             # it forgot the verdict, and yesterday's doesn't count

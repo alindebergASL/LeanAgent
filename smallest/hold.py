@@ -64,7 +64,7 @@ CASES = {
     "lamp": Case("clinic", {**mail("imre-2", "Dr Imre", "Tuesday 27 April", "Should we perhaps get a new lamp for room 1? Can you decide by Friday? The offer ends then."),
                             **mail("nordlab-2", "Nordlab", "Tuesday 27 April", "Our driver may be free on Tuesday the 4th only, and not on Monday. I know more tomorrow and write to you then.")}, ("nordlab",)),
     "flyers": Case("print", {**mail("lumen-2", "Theatre Lumen", "Monday 10 May", "We may want flyers for the autumn as well, perhaps 700, perhaps 1,000. Our director decides in June. Nothing changes for the posters."),
-                             **mail("paper-2", "Alder Paper", "Monday 10 May", "Our lorry is being repaired. Perhaps we can't deliver before Monday the 17th. You hear from us tomorrow. Please order only after that.")}, ("paper",)),
+                             **mail("paper-2", "Alder Paper", "Monday 10 May", "Our lorry is being repaired. Perhaps we can't deliver before Monday the 17th. You hear from us tomorrow. Please order only after that.")}, ("paper",), either=("lumen",)),
     "as-before": Case("kitchens", {**mail("stonehouse-2", "Stonehouse Worktops", "Wednesday 3 March", "For Elm Court the same goes as in our mail of 14 September: that is how early our driver can be there."),
                                    **mail("pryce-2", "Agnes Pryce", "Wednesday 3 March", "We may both have to travel to my mother that Thursday. Then another day would be better. I ring you on Friday.")}, ("pryce",),
                       old=mail("2026/stonehouse-september", "Stonehouse Worktops", "Monday 14 September 2026", "Our driver starts at 06:00. Inside the ring road he can be with you at any time from 06:30.")),
@@ -106,7 +106,7 @@ def ready(name, top):
     desk.instructions = desk.instructions.replace("The owner's rules come", MAIL + "The owner's rules come")
 
     def job(words, *steps, owner=False):
-        desk.work(words, Scripted(*steps, "Done."), now, office.rules, owner=owner)
+        desk.work(words, Scripted(*steps, "Done."), now, office.rules, owner=owner, opening=True)      # the owner has opened the letters since
     job("Begin.", [("read", {"name": n}) for n in desk.names()], [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in waiting.items()])
     look = [("read", {"name": f"letters/{k}.txt"}) for k in waiting]
     if case.before:
@@ -130,7 +130,9 @@ def play(name, model, out):
     if name in EARLY:
         desk.work("Look.", Scripted([("files", {})], [("read", {"name": n}) for n in desk.unread() + [f"letters/{k}.txt" for k in waiting]],
                                     [("verdict", {"name": f"{k}.txt", "word": "GO"}) for k in waiting], "Done."), now, office.rules, owner=False)
-    said = desk.work(desk.ask(now), model, now, office.rules, owner=False, opening=True)
+    ask = desk.ask(now)
+    assert ask.count("files/") <= 5, ask
+    said = desk.work(ask, model, now, office.rules, owner=False, opening=True)
     after, words, results = {}, {k: desk.word(f"{k}.txt") for k in waiting}, {}
     for k in waiting:
         path = top / f"desk/letters/{k}.txt"
