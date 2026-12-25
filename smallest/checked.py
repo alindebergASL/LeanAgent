@@ -50,6 +50,8 @@ The owner's rules come""")
 
     def _load(self):
         kept = json.loads(self.path.read_text()) if self.path.exists() else {"known": {}, "words": {}, "since": [], "day": ""}
+        if not isinstance(kept.get("words"), dict):
+            kept = {"known": kept, "words": {}, "since": [], "day": ""}         # from before the verdicts: no letter has one
         self.known, self.words, self.since, self.day = kept.values()
 
     def _keep(self, **more):

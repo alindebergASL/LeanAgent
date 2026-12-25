@@ -1,4 +1,6 @@
 """Plain files with one check: what stops a letter, and what lets it go."""
+import json
+
 import pytest
 
 from tests.scripted import Scripted
@@ -497,3 +499,12 @@ def test_news_that_changes_again_after_the_verdict_cancels_it(desk):
     plan(desk, "Set-up from 15:00.")
     job(desk, [MAIL, OPEN], [verdict("GO")], again)
     assert desk.word("a.txt") == "" and not desk.unread()
+
+
+def test_a_record_from_before_the_verdicts_is_read_and_gives_no_letter_a_go(desk):
+    job(desk, [MAIL, OPEN], [verdict("GO")])
+    desk.path.write_text(json.dumps(desk.known))
+    old = Checked(desk.top)
+    assert not old.unread() and old.ask(NOW)
+    with pytest.raises(Stopped, match="gave no verdict"):
+        old.send("a.txt", READ)
