@@ -28,9 +28,9 @@ def play(top, say=print):
     room = Mailroom(top, box, None, "Sign letters with Tobias.", lambda: clock[0], lambda text: say(f"{clock[0]:%H:%M}  NOTICE   " + text.replace("\n", "\n                ")))
 
     def does(*writes, words=QUIET):
-        """The script: read what is marked and every letter, write, and end with these words."""
+        """The script: read what is marked and every letter, write, give every letter a GO, and end with these words."""
         read = lambda got: [("read", {"name": n}) for x in got[0].split("\n") for n in [x.split(" · ")[0]] if UNREAD in x or n.startswith("letters/")]
-        room.model = Scripted([("files", {})], read, *[[("write", w)] for w in writes], words)
+        room.model = Scripted([("files", {})], read, *[[("write", w)] for w in writes], lambda _: [("verdict", {"name": n, "word": "GO"}) for n in room.letters()] or words, words)
 
     def until(time):
         clock[0] = at(f"0201T{time}")
@@ -45,18 +45,20 @@ def play(top, say=print):
     does({"name": "letters/dana.txt", "text": DANA.format("13:00")}, words="Dana needs a set-up time today. I took 13:00 from your plan.")
     room.look()
     until("10:00")
-    read = room.open()["dana.txt"]
-    say(f"10:00  owner    opens the letter and is called away. It says: {read.splitlines()[6]}")
+    does()
+    read, word = room.open()["dana.txt"]
+    say(f"10:00  owner    opens the letter ({word}) and is called away. It says: {read.splitlines()[6]}")
     until("10:45")
-    does({"name": "letters/dana.txt", "text": DANA.format("15:00")}, words="WAIT. Milo's van comes at 15:00, not 13:00. I changed the letter to Dana. Your plan still says 13:00.")
+    does({"name": "letters/dana.txt", "text": DANA.format("15:00")}, words="Milo's van comes at 15:00, not 13:00. I changed the letter to Dana. Your plan still says 13:00.")
     say("10:45  owner    says yes to the letter they read")
     try:
         room.yes("dana.txt", read)
     except Stopped as why:
         say(f"10:45  stopped  {why}")
     until("11:00")
-    read = room.open()["dana.txt"]
-    say(f"11:00  owner    reads it again and says yes. It says: {read.splitlines()[6]}")
+    does()
+    read, word = room.open()["dana.txt"]
+    say(f"11:00  owner    opens it again ({word}) and says yes. It says: {read.splitlines()[6]}")
     room.yes("dana.txt", read)
     number, = box.all("drafts")
     say("11:00  drafts   " + shown(box.all("drafts")[number]).strip().replace("\n", "\n                "))

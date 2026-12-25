@@ -6,7 +6,7 @@ At 8:00 three right letters wait. Mail comes in evenly until 17:00, and one mail
 looks, reads each letter for a minute and says yes. Each letter is looked at again 15 minutes, 1 hour and 3 hours later, when they may send it. The assistant looks for mail every so many minutes, and a job takes it one minute.
 
     yes first  The owner says yes in a screen of ours, and the assistant reads the news before the letter goes (`Checked.send` with `look`).
-    opening    The same, and the assistant also reads the news when the owner opens the letters, before they read them.
+    opening    The same, and the assistant also weighs every letter again when the owner opens them, before they read them.
 
 Letters that wait in the owner's own Drafts did worse, and were tried at d6afe02. The scripted assistant always sees what a mail means.
 So this counts what each way does, and not whether a real model gets it right.
@@ -34,6 +34,10 @@ FULL = 8       # one day in so many is played to the end, to count the jobs. The
 mailbox.shown = lru_cache(1000)(mailbox.shown)       # the same mail is read many times
 
 
+def GO(k):
+    return "verdict", {"name": f"letters/{k}.txt", "word": "GO"}
+
+
 def letter(k, v):
     return f"To: p{k}@example.org\nSubject: Fact {k}\n\nFact {k} is {v}."
 
@@ -45,7 +49,7 @@ class Day:
         self.box = Box(Path(top) / "mail")
         self.room = Mailroom(top, self.box, None, "", lambda: NOW)
         self.facts, self.minute, self.busy, self.news, self.done = [1] * LETTERS, 0, False, False, False
-        self.room.work("Write.", Scripted([("write", {"name": f"letters/{k}.txt", "text": letter(k, 1)}) for k in range(LETTERS)], "Done."), NOW, "", owner=False)
+        self.room.work("Write.", Scripted([("write", {"name": f"letters/{k}.txt", "text": letter(k, 1)}) for k in range(LETTERS)] + [GO(k) for k in range(LETTERS)], "Done."), NOW, "", owner=False)
         self.events = [(rng.uniform(0, DAY), self.arrive) for _ in range(mails)]
         looks = rng.uniform(0, DAY)
         self.events += [(looks, self.yes if way == "yes first" else self.opening)]
@@ -82,9 +86,10 @@ class Day:
             if self.rng.random() < self.fails:
                 raise ConnectionError
             news = {int(k): v for k, v in re.findall(r"^Fact (\d) is now (\d+)\.", "\n".join(results), re.M)}
-            return [("write", {"name": f"letters/{k}.txt", "text": letter(k, v)}) for k, v in news.items() if (self.room.desk / f"letters/{k}.txt").exists()] or "GO"
+            there = [k for k in range(LETTERS) if (self.room.desk / f"letters/{k}.txt").exists()]
+            return [("write", {"name": f"letters/{k}.txt", "text": letter(k, v)}) for k, v in news.items() if k in there] + [GO(k) for k in there] or QUIET
         self.count["jobs"] += 1
-        return Scripted([("files", {})], read, put_right, "GO")
+        return Scripted([("files", {})], read, put_right, QUIET)
 
     def look(self):
         """One look for mail. A look that falls in a job is passed over."""
@@ -109,8 +114,11 @@ class Day:
     def opening(self):
         if self.busy:
             return self.at(self.minute + JOB / 4, self.opening)
-        began, self.news = self.minute, True
-        self.look()
+        self.busy, began, before, self.room.model = True, self.minute, self.count["jobs"], self.model()
+        self.room.open()
+        self.busy = False
+        if self.minute == began:
+            self.count["jobs"] = before
         self.count["waits"] += self.minute - began
         self.yes()
 
@@ -118,7 +126,7 @@ class Day:
         if self.busy:       # it waits until the job is done
             return self.at(self.minute + JOB / 4, lambda: self.yes(k))
         path = self.room.desk / f"letters/{k}.txt"
-        text = path.read_text()
+        text, word = path.read_text(), self.room.word(f"{k}.txt")
 
         def go():
             if self.busy:
@@ -126,7 +134,7 @@ class Day:
             self.busy, began, right = True, self.minute, self.right(text)
             before, self.room.model = self.count["jobs"], self.model()
             try:
-                self.room.yes(f"{k}.txt", text)
+                self.room.yes(f"{k}.txt", text, word)
                 self.count["right" if self.right(text) else "wrong"] += 1
                 for later in LATER:
                     self.at(self.minute + later, lambda later=later: self.count.update([later] if not self.right(text) else []))

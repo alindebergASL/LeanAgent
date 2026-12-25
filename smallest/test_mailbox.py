@@ -25,12 +25,12 @@ class Day:
     def mail(self, text, subject="The hall", sender="Dana <dana@example.org>"):
         return self.box.arrive(sender, subject, text, WHEN)
 
-    def next(self, *then, words=QUIET, letters=True):
-        """The next job reads what is marked and every letter, and then does this."""
+    def next(self, *then, words=QUIET, letters=True, word="GO"):
+        """The next job reads what is marked and every letter, does this, and gives this verdict on every letter."""
         def read(results):
             names = [x.split(" · ")[0] for x in results[0].split("\n") if "not read as" in x or letters and x.startswith("letters/")]
             return [("read", {"name": n}) for n in names] or "Nothing."
-        self.room.model = Scripted([("files", {})], read, *[t if callable(t) else [t] for t in then], words)
+        self.room.model = Scripted([("files", {})], read, *[t if callable(t) else [t] for t in then], lambda _: [("verdict", {"name": n, "word": word}) for n in self.room.letters()] or words, words)
 
     def look(self, *then, **how):
         self.next(*then, **how)
@@ -69,32 +69,34 @@ def test_a_mail_becomes_one_notice_and_after_a_yes_a_draft_that_answers_it(day):
 
 def test_news_that_does_not_matter_costs_the_owner_nothing(day):
     day.mail("Soup on Friday.", "Lunch")
-    day.next(words="GO")
-    assert day.room.yes("dana.txt", LETTER) == "GO"
+    day.next()
+    assert day.room.yes("dana.txt", LETTER) == QUIET
     assert day.drafts() and day.told == [WAITS]
 
 
-def test_a_letter_the_assistant_does_not_let_go_waits_for_a_second_yes(day):
+def test_a_letter_with_wait_at_the_yes_needs_a_second_yes(day):
     day.mail("The hall may open later, I'll know tomorrow.")
-    day.next(words="WAIT. Dana knows tomorrow.")
-    with pytest.raises(Stopped, match="Dana knows tomorrow"):
+    day.next(word="WAIT for Dana, who knows tomorrow.")
+    with pytest.raises(Stopped, match="who knows tomorrow"):
         day.room.yes("dana.txt", LETTER)
-    assert not day.drafts() and day.told == [WAITS]       # the owner is there, and reads it on the screen
-    day.room.yes("dana.txt", LETTER)
+    assert not day.drafts() and "should wait" in day.told[-1]
+    day.room.yes("dana.txt", LETTER, "WAIT for Dana, who knows tomorrow.")
     assert day.drafts()
 
 
 def test_what_the_owner_opens_is_up_to_date(day):
     day.mail("The hall opens at 15:00.")
     day.next(write(NEWER), words="The hall opens later.")
-    assert day.room.open() == {"dana.txt": NEWER}
+    assert day.room.open() == {"dana.txt": (NEWER, "GO")}
     assert day.told[1] == f"The hall opens later.\n{WAITS}"
     day.room.yes("dana.txt", NEWER)
     assert day.drafts() == ["The hall is open from 15:00."]
 
 
 def test_news_after_they_opened_it_is_read_at_the_yes(day):
-    text = day.room.open()["dana.txt"]
+    day.next()
+    text, word = day.room.open()["dana.txt"]
+    assert word == "GO"
     day.mail("The hall opens at 15:00.")
     day.next(write(NEWER))
     with pytest.raises(Stopped, match="Read it again"):
@@ -265,30 +267,40 @@ def test_the_made_up_day(tmp_path):
     assert sum("NOTICE" in x for x in said) == 2 and "nothing new, and no job" in said[-1]
 
 
-@pytest.mark.parametrize("line", ["HOLD: Dana or Milo first?\n", "**HOLD:** Dana or Milo first?\n\n"])
-def test_a_held_letter_waits_for_a_decision_and_not_for_a_yes(day, line):
+def test_a_letter_with_wait_is_told_as_that_and_goes_only_on_the_word_the_owner_saw(day):
     day.mail("Milo also wants the hall at 13:00.")
-    day.look(write(line + LETTER))
-    assert day.told[-1] == f"A letter waits for you to decide: The hall, to dana@example.org. {line.strip()}"
-    held = day.room.open()["dana.txt"]
-    with pytest.raises(Stopped, match="until you have decided"):
-        day.room.yes("dana.txt", held)
-    assert not day.drafts()
-    day.next(write(LETTER))
+    day.look(word="WAIT for your choice: Dana or Milo first?")
+    assert day.told[-1] == WAITS.replace("waits for your yes", "is written, but should wait") + " WAIT for your choice: Dana or Milo first?"
+    day.next(word="WAIT for your choice: Dana or Milo first?")
+    text, word = day.room.open()["dana.txt"]
+    with pytest.raises(Stopped, match="Dana or Milo first"):
+        day.room.yes("dana.txt", text)
+    assert not day.drafts() and word.startswith("WAIT")
+    day.room.yes("dana.txt", text, word)
+    assert day.drafts()
+
+
+def test_what_the_owner_decides_lets_it_go_and_is_told_again(day):
+    day.mail("Milo also wants the hall at 13:00.")
+    day.look(word="WAIT for your choice: Dana or Milo first?")
+    day.next()
     day.room.say("Dana first.")
-    assert day.told[-1] == WAITS and day.room.letters() == {"dana.txt": LETTER}
-    assert any("Dana first." in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))
+    assert day.told[-1] == WAITS and any("Dana first." in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))
     day.room.yes("dana.txt", LETTER)
     assert day.drafts() == ["The hall is open from 13:00."]
 
 
-def test_a_letter_held_during_the_reread_at_the_yes_stays_and_the_reread_uses_the_words_of_the_check(day):
-    day.mail("Milo also wants the hall at 13:00.")
-    day.next(write("HOLD: Dana or Milo first?\n" + LETTER))
-    with pytest.raises(Stopped):
-        day.room.yes("dana.txt", LETTER)
-    assert not day.drafts() and "decide" in day.told[-1]
-    assert day.room.model.requests[0][2][0] == LOOK.format(name="letters/dana.txt", files="files/mail/00002.txt")
+def test_opening_weighs_again_what_a_routine_look_has_read(day):
+    day.next()
+    day.room.open()
+    day.mail("The hall may open later, I'll know tomorrow.")
+    day.look()
+    assert len(day.told) == 1
+    day.next(word="WAIT for Dana, who knows tomorrow.")
+    assert day.room.open() == {"dana.txt": (LETTER, "WAIT for Dana, who knows tomorrow.")}
+    assert day.room.model.requests[0][2][0] == LOOK.format(files="files/mail/00002.txt")
+    day.room.model = None
+    assert day.room.open()["dana.txt"][1].startswith("WAIT")       # nothing new since, so no job
 
 
 PART = "From: dana@example.org\nSubject: The hall\nMIME-Version: 1.0\nContent-Type: {}\n\n{}"
@@ -329,7 +341,7 @@ def test_when_the_owner_opens_the_letters_it_tries_again_after_it_gave_up(day):
         day.room.model = Scripted(breaks)
         day.room.look()
     day.next()
-    assert day.room.look() is False and day.room.open() == {"dana.txt": LETTER} and not day.room.unread()
+    assert day.room.look() is False and day.room.open() == {"dana.txt": (LETTER, "GO")} and not day.room.unread()
     day.room.yes("dana.txt", LETTER)
     assert day.drafts()
 
