@@ -1,14 +1,16 @@
-"""The made-up mailbox: what is in the owner's Drafts, when, and what they are told."""
+"""The made-up mailbox: what the owner is told, what waits for their yes, and what reaches their Drafts."""
 import pytest
 
 from tests.scripted import Scripted
 
 from . import weeks
+from .checked import Stopped
 from .mailbox import QUIET, TRIES, Box, Mailroom, shown
 
 NOW, WHEN = weeks.at("0201T09:15"), "Mon, 01 Feb 2027 09:10:00 +0100"
 LETTER = "To: dana@example.org\nSubject: The hall\nAnswers: files/mail/00001.txt\n\nThe hall is open from 13:00."
 NEWER = LETTER.replace("13:00", "15:00")
+WAITS = "A letter waits for your yes: The hall, to dana@example.org."
 
 
 class Day:
@@ -18,149 +20,153 @@ class Day:
         self.open()
 
     def open(self):
-        self.room = Mailroom(self.top, self.box, self.told.append)
+        self.room = Mailroom(self.top, self.box, None, "", lambda: NOW, self.told.append)
 
     def mail(self, text, subject="The hall", sender="Dana <dana@example.org>"):
         return self.box.arrive(sender, subject, text, WHEN)
 
-    def turn(self, *then, words=QUIET, letters=True):
-        """A job that reads what is marked and every letter, and then does this."""
+    def next(self, *then, words=QUIET, letters=True):
+        """The next job reads what is marked and every letter, and then does this."""
         def read(results):
             names = [x.split(" · ")[0] for x in results[0].split("\n") if "not read as" in x or letters and x.startswith("letters/")]
             return [("read", {"name": n}) for n in names] or "Nothing."
-        return self.room.turn(Scripted([("files", {})], read, *[[t] for t in then], words), NOW, "")
+        self.room.model = Scripted([("files", {})], read, *[t if callable(t) else [t] for t in then], words)
+
+    def look(self, *then, **how):
+        self.next(*then, **how)
+        return self.room.look()
 
     def drafts(self):
         return [shown(r).split("\n\n", 1)[1].strip() for r in self.box.all("drafts").values()]
-
-    def number(self):
-        return [*self.box.all("drafts")][0]
 
 
 def write(text, name="letters/dana.txt"):
     return "write", {"name": name, "text": text}
 
 
+def breaks(_):
+    raise ConnectionError
+
+
 @pytest.fixture
 def day(tmp_path):
     d = Day(tmp_path)
     d.mail("When can we come in?")
-    assert d.turn(write(LETTER))
+    assert d.look(write(LETTER))
     return d
 
 
-def test_a_mail_becomes_a_draft_that_answers_it_and_one_notice(day):
+def test_a_mail_becomes_one_notice_and_after_a_yes_a_draft_that_answers_it(day):
+    assert day.told == [WAITS] and not day.drafts()
+    assert day.look() is False and len(day.told) == 1         # nothing new costs nothing
+    day.room.yes("dana.txt", LETTER)
     raw, = day.box.all("drafts").values()
     asked, = day.box.all("inbox").values()
     line = next(x for x in asked.decode().split("\n") if x.startswith("Message-ID"))
     assert day.drafts() == ["The hall is open from 13:00."] and line.split(": ")[1] in raw.decode()
-    assert day.told == ["New in your drafts: The hall (to dana@example.org)."]
-    assert day.turn() is False and len(day.told) == 1         # nothing new costs nothing
+    assert not day.room.letters() and day.look() is False
 
 
-def test_drafts_are_away_while_something_is_unread_and_come_back_without_a_second_notice(day):
+def test_news_that_does_not_matter_costs_the_owner_nothing(day):
     day.mail("Soup on Friday.", "Lunch")
-    day.room.fetch()
-    day.room.lay_out()
-    assert not day.drafts()
-    day.turn()
-    assert day.drafts() == ["The hall is open from 13:00."] and len(day.told) == 1
+    day.next()
+    day.room.yes("dana.txt", LETTER)
+    assert day.drafts() and day.told == [WAITS]
 
 
-def test_a_letter_that_news_changes_comes_back_changed_and_is_told(day):
+def test_what_the_owner_opens_is_up_to_date(day):
     day.mail("The hall opens at 15:00.")
-    day.turn(write(NEWER), words="The hall opens later.")
+    day.next(write(NEWER), words="The hall opens later.")
+    assert day.room.open() == {"dana.txt": NEWER}
+    assert day.told[1] == f"The hall opens later.\n{WAITS}"
+    day.room.yes("dana.txt", NEWER)
     assert day.drafts() == ["The hall is open from 15:00."]
-    assert day.told[1] == "The hall opens later.\nNew in your drafts: The hall (to dana@example.org)."
 
 
-def test_mail_that_comes_in_during_the_job_keeps_the_drafts_away(day):
+def test_news_after_they_opened_it_is_read_at_the_yes(day):
+    text = day.room.open()["dana.txt"]
+    day.mail("The hall opens at 15:00.")
+    day.next(write(NEWER))
+    with pytest.raises(Stopped, match="Read it again"):
+        day.room.yes("dana.txt", text)
+    assert not day.drafts() and day.room.letters() == {"dana.txt": NEWER}
+
+
+def test_mail_that_comes_in_while_it_reads_at_the_yes_stops_it(day):
     day.mail("Soup on Friday.", "Lunch")
 
     def late(_):
         day.mail("The hall opens at 15:00.")
+        day.room.fetch()
         return QUIET
-    day.room.turn(Scripted([("files", {})], [("read", {"name": "files/mail/00003.txt"}), ("read", {"name": "letters/dana.txt"})], late), NOW, "")
+    day.next(late)
+    with pytest.raises(Stopped, match="00003"):
+        day.room.yes("dana.txt", LETTER)
     assert not day.drafts()
-    day.turn(write(NEWER))
-    assert day.drafts() == ["The hall is open from 15:00."]
 
 
-def test_what_the_owner_sent_is_known_and_is_no_news(day):
-    day.box.send(day.number())
-    assert day.turn() is False and not day.drafts()
-    assert not (day.room.desk / "letters/dana.txt").exists()
-    assert (day.room.desk / "sent/2-dana.txt").read_text().startswith("The owner sent this.\nTo: dana")
+def test_the_yes_covers_the_address_and_the_subject(day):
+    path = day.room.desk / "letters/dana.txt"
+    path.write_text(LETTER.replace("dana@", "someone@"))
+    with pytest.raises(Stopped):
+        day.room.yes("dana.txt", LETTER)
+    path.write_text("Hello.")
+    with pytest.raises(Stopped, match="needs one line"):
+        day.room.yes("dana.txt", "Hello.")
+    assert not day.drafts()
 
 
-def test_an_old_text_sent_while_the_assistant_was_changing_it_comes_in_as_news(day):
-    """The owner is quicker than the look for mail."""
-    day.mail("Soup on Friday.", "Lunch")
-    day.room.fetch()
-    number = day.number()
-
-    def owner(_):
-        day.box.send(number)
-        return [write(NEWER)]
-    day.room.work("Go on.", Scripted([("read", {"name": "files/mail/00003.txt"}), ("read", {"name": "letters/dana.txt"})], owner, "Done."), NOW, "")
-    assert day.turn(words="You sent Dana the old time.")
-    assert "13:00" in (day.top / f"files/mail/{number}.txt").read_text() and not day.drafts()
-    assert day.told[-1] == "You sent Dana the old time."
-
-
-def test_a_draft_the_owner_changed_is_theirs(day):
-    day.box.edit(day.number(), "13:00", "13:30")
-    day.turn(words="The hall is yours now.")
-    assert day.drafts() == ["The hall is open from 13:30."] and "13:30" in (day.top / f"files/drafts/{day.number()}.txt").read_text()
-    day.mail("The hall opens at 15:00.")
-    day.room.fetch()
-    day.room.lay_out()
-    assert day.drafts() == ["The hall is open from 13:30."]       # never put away and never changed
-    day.turn()
-    number = day.number()
+def test_a_draft_sent_as_it_was_is_known_and_is_no_news(day):
+    day.room.yes("dana.txt", LETTER)
+    number, = day.box.all("drafts")
     day.box.send(number)
-    day.turn()
-    assert "13:30" in (day.top / f"files/mail/{number}.txt").read_text() and not (day.top / f"files/drafts/{number}.txt").exists()
+    assert day.look() is False
+    day.open()
+    assert day.look() is False and "The owner sent this." in day.room.call("read", {"name": f"files/mail/{number}.txt"}, NOW)
 
 
-def test_a_draft_the_owner_threw_away_does_not_come_back(day):
-    day.box.drop(day.number())
-    day.turn()
-    assert not day.drafts() and "threw this draft away" in (day.room.desk / "sent/2-dana.txt").read_text()
+def test_a_draft_the_owner_changed_and_sent_is_news(day):
+    day.room.yes("dana.txt", LETTER)
+    number, = day.box.all("drafts")
+    day.box.edit(number, "13:00", "13:30")
+    day.box.send(number)
+    assert day.look(words="You told Dana 13:30, and the plan says 13:00.") and "13:30" in (day.top / f"files/mail/{number}.txt").read_text()
+    assert day.told[-1].startswith("You told Dana")
 
 
-def test_mail_the_owner_sent_themselves_is_news(day):
+def test_mail_the_owner_wrote_themselves_is_news(day):
     number = day.mail("I told them 15:00.")
-    (day.box.top / f"inbox/{number}.eml").rename(day.box.top / f"sent/{number}.eml")
-    day.turn(write(NEWER))
-    assert (day.top / f"files/mail/{number}.txt").read_text().startswith("The owner sent this.") and day.drafts() == ["The hall is open from 15:00."]
+    day.box.send(number, "inbox")
+    assert day.look(write(NEWER)) and day.room.letters() == {"dana.txt": NEWER}
 
 
-def test_a_job_that_fails_puts_the_drafts_away_tells_once_and_stops_trying(day):
-    def breaks(_):
-        raise ConnectionError
+def test_a_no_is_known_and_the_letter_is_gone(day):
+    day.room.no("dana.txt")
+    assert not day.room.letters() and not day.drafts() and day.look() is False
+    assert "The owner said no" in day.room.call("read", {"name": "sent/2-refused-dana.txt"}, NOW)
+
+
+def test_a_job_that_fails_lets_nothing_go_tells_once_and_stops_trying(day):
     day.mail("The hall opens at 15:00.")
     for i in range(TRIES + 2):
-        assert day.room.turn(Scripted(breaks), NOW, "") is (i < TRIES)
-        assert not day.drafts()
+        day.room.model = Scripted(breaks)
+        assert day.room.look() is (i < TRIES)
+        day.room.model = Scripted(breaks)
+        with pytest.raises(Stopped):
+            day.room.yes("dana.txt", LETTER) if i >= TRIES else day.room.send("dana.txt", LETTER)
         day.open()
-    assert len(day.told) == 3 and "ConnectionError" in day.told[1] and f"{TRIES} times" in day.told[2]
+    assert len(day.told) == 3 and "ConnectionError" in day.told[1] and f"{TRIES} times" in day.told[2] and not day.drafts()
     day.mail("Soup on Friday.", "Lunch")
-    assert day.turn(write(NEWER)) and day.drafts() == ["The hall is open from 15:00."]
+    assert day.look(write(NEWER)) and day.room.letters() == {"dana.txt": NEWER}
 
 
 def test_a_model_that_never_reads_the_news_does_not_go_on_for_ever(day):
     day.mail("The hall opens at 15:00.")
-    assert [day.room.turn(Scripted(QUIET), NOW, "") for _ in range(5)] == [True] * TRIES + [False] * 2
-    assert not day.drafts() and len(day.told) == 2
-
-
-def test_one_failed_job_is_made_good_by_the_next(day):
-    def breaks(_):
-        raise ConnectionError
-    day.mail("Soup on Friday.", "Lunch")
-    day.room.turn(Scripted(breaks), NOW, "")
-    assert day.turn() and day.drafts() == ["The hall is open from 13:00."]
+    done = []
+    for _ in range(5):
+        day.room.model = Scripted(QUIET)
+        done.append(day.room.look())
+    assert done == [True] * TRIES + [False] * 2 and len(day.told) == 2
 
 
 @pytest.mark.parametrize("text, why", [
@@ -178,21 +184,22 @@ def test_mail_of_every_kind_can_be_read(day):
     put("c", b"")
     put("d", b"From: a@b.c\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=x\n\n--x\nContent-Type: text/plain\n\nSee this.\n--x\n"
              b"Content-Type: application/pdf\nContent-Disposition: attachment; filename=plan.pdf\n\nx\n--x--\n")
-    day.turn()
+    day.look()
     put("e", b"From: a@b.c\nSubject: caf\xe9 \xff\n\nLatin \xe9.")
-    day.turn()
+    day.look()
     text = {n: (day.top / f"files/mail/{n}.txt").read_text() for n in "abcd"}
     assert "Café" in text["a"] and "Open & warm" in text["a"] and "p {}" not in text["a"]
     assert "[Attachment, not shown: plan.pdf]" in text["d"] and "See this." in text["d"]
-    assert day.drafts()
+    assert not day.room.waiting()
 
 
-@pytest.mark.parametrize("where", ["add", "drop", "save"])
-def test_a_crash_anywhere_leaves_no_old_draft_and_loses_no_letter(day, where, monkeypatch):
-    """Every place where the program can stop while it moves drafts."""
-    for step in range(1, 7):
+@pytest.mark.parametrize("where", ["add", "save", "send"])
+def test_a_crash_anywhere_at_the_yes_loses_no_letter(day, where, monkeypatch):
+    for step in (1, 2, 3, 4):
+        name, text, count = f"{step}.txt", LETTER.replace("13:00", f"1{step}:30"), [0]
         day.mail(f"News {step}.", "News")
-        count, thing = [0], day.room if where == "save" else day.box
+        day.look(write(text, f"letters/{name}"))
+        thing = day.box if where == "add" else day.room
         real = getattr(thing, where)
 
         def crash(*given):
@@ -203,29 +210,25 @@ def test_a_crash_anywhere_leaves_no_old_draft_and_loses_no_letter(day, where, mo
         with monkeypatch.context() as m:
             m.setattr(thing, where, crash)
             try:
-                day.turn()
+                day.room.yes(name, text)
             except KeyboardInterrupt:
                 pass
         day.open()
-        day.turn()
-        day.turn()
-        assert day.drafts() == ["The hall is open from 13:00."]
+        assert (name in day.room.letters()) != (f"The hall is open from 1{step}:30." in day.drafts())
 
 
 def test_mail_from_before_the_first_day_is_left_alone(tmp_path):
     Box(tmp_path / "mail").arrive("a@example.org", "Old", "Long ago.", WHEN)
     d = Day(tmp_path)
-    assert d.turn() is False and not d.room.unread()
+    assert d.look() is False and not d.room.unread()
     d.mail("New.")
-    assert d.turn()
+    assert d.look()
 
 
 def test_news_that_one_job_read_is_named_again_until_the_letters_were_looked_at(day):
     """Else a second job could open only the letter, and know nothing of the news."""
     day.mail("The hall opens at 15:00.")
-    day.turn(letters=False)
-    assert not day.drafts()
-    model = Scripted([("read", {"name": "files/mail/00003.txt"}), ("read", {"name": "letters/dana.txt"})], [write(NEWER)], QUIET)
-    day.room.turn(model, NOW, "")
-    assert "files/mail/00003.txt, letters/dana.txt" in model.requests[0][2][0] and day.drafts() == ["The hall is open from 15:00."]
-    assert day.room.state["since"] == []
+    day.look(letters=False)
+    day.room.model = model = Scripted([("read", {"name": "files/mail/00002.txt"}), ("read", {"name": "letters/dana.txt"})], [write(NEWER)], QUIET)
+    assert day.room.look() and "files/mail/00002.txt, letters/dana.txt" in model.requests[0][2][0]
+    assert day.room.letters() == {"dana.txt": NEWER} and day.room.state["since"] == []
