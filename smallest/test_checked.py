@@ -343,6 +343,7 @@ def test_the_owner_can_take_the_hold_out_or_have_it_taken_out(desk):
 
 
 @pytest.mark.parametrize("line, held", [("HOLD: which day?", True), ("**Hold:** which day?", True), ("**HOLD**: which day?", True), ("> hold : which day?", True),
+                                        ("HOLD (Sam decides): which day?", True), ("HOLD - which day?", True), ("[HOLD] which day?", True), ("ON HOLD: which day?", True),
                                         ("Please hold the line: we call you.", False), ("Hold the date: 9 March.", False), ("We hold: nothing.", False)])
 def test_what_counts_as_a_hold(desk, line, held):
     text = f"Dear Ann,\n\n{line}\n"

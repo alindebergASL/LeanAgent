@@ -18,7 +18,7 @@ from .plain import INSTRUCTIONS, TOOLS, Plain, _tool, show
 UNREAD = "not read as it is now"
 LOOK = ("The owner wants to send {name}, but this is new, changed or gone: {files}. Look at the list of files, read what is new, and read every letter that waits. "
         "Put right every letter and page it matters for. Hold a letter that has to wait for the owner's decision. If nothing matters, change nothing.")
-HELD = re.compile(r"^\W*hold\W*:", re.I | re.M)      # a line of the assistant's in a letter: it waits for the owner's decision
+HELD = re.compile(r"^\W*(?:(?i:hold)\W*:|(?:ON )?HOLD\b)", re.M)      # a line of the assistant's in a letter: it waits for the owner's decision
 BROKEN = "a job that was not finished"
 FOUND, LISTED = 20, 50      # lines a search shows, and how many of the owner's files the list names when all are read
 
