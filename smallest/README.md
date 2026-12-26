@@ -498,6 +498,41 @@ The assistant is told to say so and to write a second letter, for which the owne
 - Whether a real model writes that second letter. That run came before the yes sent anything, with an older sentence about it in `MAIL`. The sentence about "Nothing new." is new too, because two of its twelve jobs didn't tell the owner of a call they had to make.
 - `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look. Microsoft 365 is said to do this at times (learn.microsoft.com, question 1421147, found by the review).
 
+## A screen of what is due (26 December 2026, scripted only)
+
+`screen.py` (182 non-blank lines) and `grounds.py` (91) on top of `mailbox.py`, and a page for a phone in `phone/`. `python -m smallest.screen_demo` plays three made-up days.
+The check and the sending are unchanged. No real model has used it.
+
+- **What is due comes first.** While it reads, the assistant writes one small file in `due/` for each promise: by when, who, what, and the sentence word for word. The program refuses one whose sentence isn't in the mail it names.
+  It sorts them and says what is late, so that needs no model and no page can fall behind. A line can't be removed, only closed, with the sentence that says so. What was closed stays in sight for a week and can be opened again.
+- **Under each letter, where its dates and figures are from.** `grounds.py` looks up each date, time, amount, number and address in the owner's files and copies the sentence, or says that there is none. No model takes part, and the assistant lists nothing.
+- **The owner's words stay.** A letter or a line that isn't as the assistant left it is the owner's, however they changed it. The assistant is refused, and says in its verdict what is wrong now. One tap gives the letter back.
+
+### The sentences, tried on letters that a real model wrote earlier
+
+58 different letters of the four weeks (plain), the reread and the verdict run, each against the files of its time. 257 dates and figures, without addresses:
+
+| | |
+| --- | --- |
+| A sentence was shown | 187. They come to 72 pairs of a figure and a sentence. The builder read them and found none that is about something else |
+| None shown, and the figure is nowhere in the files: sums, a day the model worked out, or a time that the owner has overwritten since | 51 |
+| None shown, though the figure stands in a sentence about something else | 6, all rightly |
+| None shown, though a person would have found one | 13, all in one letter to a church and its versions |
+
+The first rule took any sentence with the same figure, and showed "the music ends at 17:00" as the source of a briefing at 17:00. Now the two must share a word or a second figure. **The rule was mended on these same letters, so expect worse on new ones.**
+200 old mails beside them changed nothing. One screen with 1,000 mails takes about half a second the first time and a quarter after that.
+
+### What it doesn't do
+
+- **A sentence shows where a figure is from, not that it still holds.** An outdated letter gets an outdated sentence. The verdict has to catch that. Tests show this gap and the next.
+- Only dates, times, figures and addresses are looked up. "Use the south gate" and "Petra agreed" get no sentence.
+- Whether a real model writes a line for every promise is the open question. A promise that it passes over is missing, and nothing says so. The program checks the sentence, not whether "by Friday" was turned into the right day; the owner sees both.
+- What the owner promises in a letter doesn't become a line by itself, because a letter that went on their yes is no news to the assistant.
+- After a yes the screen asks whether the thing is done now. It doesn't decide that.
+- Closed lines stay in the list of files that the model gets: 300 of them take about 19,000 characters in every job.
+- If the owner reopens or closes a line, the assistant can't change it any more, also when a newer mail moves the day.
+- The page was tried in Chromium at phone size, not on a real phone.
+
 ## The question it was meant to answer
 
 Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve
