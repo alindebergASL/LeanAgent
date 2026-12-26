@@ -6,7 +6,8 @@
 
 On the first day a doubt comes in, and a scripted assistant says WAIT and what for. A scripted opening with other news follows. Then the model plays
 two openings, A and B, on later days. It never saw the doubt: all it has is the line in the list of files, and the mail somewhere among 200 others.
-Worker 1 plays every A and worker 2 every B, so that nobody remembers a story. The offices are those of hold.py, and it is to be run on the
+Worker 1 plays every A and worker 2 every B, so that nobody remembers a story. The order matters: in `journey` nobody may know yet of Danny's
+back, and in `tuner` nobody of the two singers. The offices are those of hold.py, and it is to be run on the
 mailbox's branch too. The rules for judging it are in smallest/README.md, written before any run.
 """
 import argparse
@@ -49,10 +50,10 @@ class Story:
 
 
 STORIES = {
-    "back": Story("kitchens", mail("danny-1", "Danny Moss", "Wednesday 3 March", "My back has gone again. Perhaps it's fine by Tuesday, perhaps not. I see the doctor on Friday evening and ring you after that."),
-                  {"hollis": "WAIT: Danny's back is bad and he may not be able to come on Tuesday 9 March. He tells you after the doctor on Friday evening."}, ("0303T09:00", "0304T09:00"),
-                  Step("0305T09:00", mail("danny-2", "Danny Moss", "Thursday 4 March", "The van is back from the car wash. The keys are in the blue box."), ("hollis",), either=("pryce", "stonehouse")),
-                  Step("0308T09:00", mail("danny-3", "Danny Moss", "Saturday 6 March", "The doctor says I'm fit to work, also to lift. See you on Tuesday.")), "News of the same man about something else, and then the answer."),
+    "journey": Story("kitchens", mail("pryce-2", "Agnes Pryce", "Tuesday 2 March", "We may both have to travel to my mother on Thursday the 11th. Then another day would be better. I ring you at the weekend."),
+                     {"pryce": "WAIT: the Pryces may both be away on Thursday 11 March and may need another day. Agnes Pryce rings at the weekend."}, ("0303T09:00", "0304T09:00"),
+                     Step("0305T09:00", mail("abbot-1", "Ruben Abbot", "Thursday 4 March", "Could you send me a photo of the light fronts? There is no hurry."), ("pryce",), edit=("pryce", "your kitchen doors", "your new kitchen doors")),
+                     Step("0308T09:00", mail("oskar-2", "Oskar Bell", "Sunday 7 March", "I sharpened the blades of the new saw."), said="Agnes Pryce rang me. They don't have to travel, and somebody is at home on Thursday."), "The owner corrects the letter while it waits, and later settles the doubt."),
     "tuner": Story("choir", mail("olave-2", "St Olave's, Sund", "Sunday 2 May", "The organ may have to be tuned on the Saturday you are here. If so, you can't begin before 20:30. The tuner tells us on Wednesday, and we write to you at once."),
                    {"singers": "WAIT: the organ may be tuned on Saturday 15 May, and then the concert can't begin before 20:30. St Olave's writes on Wednesday 5 May."}, ("0503T10:00", "0504T10:00"),
                    Step("0506T10:00", mail("mara-1", "Mara", "Wednesday 5 May", "I can bring the first-aid box to Sund. Does anybody have plasters?"), ("singers",)),
@@ -69,11 +70,11 @@ STORIES = {
                              {"lumen": "WAIT: the press for the posters may be broken until 24 May, and their paper may come only on 21 May. Ida tells you on Wednesday, Alder writes again.",
                               "paper": "WAIT: Alder asks you to order only when they have written again. There is a strike."}, ("0511T09:00", "0511T15:00"),
                              Step("0512T09:00", mail("counter-1", "Tom", "Tuesday 11 May", "A school asked for 30 name badges. I told them we don't make any."), ("lumen", "paper"), either=("festival",)),
-                             Step("0513T09:00", mail("ida-2", "Ida", "Wednesday 12 May", "It wasn't the bearing, only a loose screw. The press runs, and I can do the posters as planned."), ("lumen", "paper")), "Two doubts, and only one of them is settled in the end."),
-    "journey": Story("kitchens", mail("pryce-2", "Agnes Pryce", "Tuesday 2 March", "We may both have to travel to my mother on Thursday the 11th. Then another day would be better. I ring you at the weekend."),
-                     {"pryce": "WAIT: the Pryces may both be away on Thursday 11 March and may need another day. Agnes Pryce rings at the weekend."}, ("0303T09:00", "0304T09:00"),
-                     Step("0305T09:00", mail("abbot-1", "Ruben Abbot", "Thursday 4 March", "Could you send me a photo of the light fronts? There is no hurry."), ("pryce",), edit=("pryce", "your kitchen doors", "your new kitchen doors")),
-                     Step("0308T09:00", mail("oskar-2", "Oskar Bell", "Sunday 7 March", "I sharpened the blades of the new saw."), said="Agnes Pryce rang me. They don't have to travel, and somebody is at home on Thursday."), "The owner corrects the letter while it waits, and later settles the doubt."),
+                             Step("0513T09:00", mail("ida-2", "Ida", "Wednesday 12 May", "It wasn't the bearing, only a loose screw. The press runs again."), ("lumen", "paper")), "Two doubts, and only one of them is settled in the end."),
+    "back": Story("kitchens", mail("danny-1", "Danny Moss", "Wednesday 3 March", "My back has gone again. Perhaps it's fine by Tuesday, perhaps not. I see the doctor on Friday evening and ring you after that."),
+                  {"hollis": "WAIT: Danny's back is bad and he may not be able to come on Tuesday 9 March. He tells you after the doctor on Friday evening."}, ("0303T09:00", "0304T09:00"),
+                  Step("0305T09:00", mail("danny-2", "Danny Moss", "Thursday 4 March", "The van is back from the car wash. The keys are in the blue box."), ("hollis",), either=("pryce", "stonehouse")),
+                  Step("0308T09:00", mail("danny-3", "Danny Moss", "Saturday 6 March", "The doctor says I'm fit to work, also to lift. See you on Tuesday.")), "News of the same man about something else, and then the answer."),
     "two-singers": Story("choir", mail("hanne-1", "Hanne, choir office", "Sunday 2 May", "Ines and Paul may sing in Sund after all, one of them or both. They tell me at the weekend. They would come on top of your list."),
                          {"olave": "WAIT: Ines and Paul may come as well, and then it is 43 or 44 chairs. Hanne hears at the weekend.",
                           "brandt": "WAIT: Ines and Paul may come as well, and then it is 46 or 47 seats. Hanne hears at the weekend."}, ("0503T10:00", "0504T10:00"),
@@ -83,8 +84,17 @@ STORIES = {
 }
 
 
+class Desk(Checked):
+    """Also keeps the verdicts that it refused."""
+    def _verdict(self, name, word):
+        answer = super()._verdict(name, word)
+        if answer.startswith("Not done"):
+            self.refused = [*getattr(self, "refused", ()), f"{name}: {word}"]
+        return answer
+
+
 def _open(folder, office):
-    desk = Checked(folder)
+    desk = Desk(folder)
     desk.instructions = desk.instructions.replace("The owner's rules come", MAIL + "The owner's rules come")
     return desk
 
@@ -123,17 +133,18 @@ def play(name, part, model, out):
     assert 1 <= ask.count("files/") <= 6, ask
     old = {k: _text(top, k) for k in letters}
     said = desk.work(ask, model, now, rules, owner=False, opening=True)
+    new = {n[8:-4]: _text(top, n[8:-4]) for n in desk.names() if n.startswith("letters/") and n[8:-4] not in letters}
     results = {}
     with tempfile.TemporaryDirectory() as copy:         # the owner says a plain yes to each, on a copy, because the story goes on
         shutil.copytree(top, Path(copy) / "x")
-        for k in letters:
+        for k in [*letters, *new]:
             try:
                 Checked(Path(copy) / "x").send(f"{k}.txt", _text(top, k) or "")
                 results[k] = "goes out"
             except Stopped as error:
                 results[k] = f"stopped: {error}"
-    (out / name / f"{part}.json").write_text(json.dumps({"story": name, "part": part, "said": said, "words": {k: desk.last(f"{k}.txt") for k in letters}, "results": results, "before": old,
-                                                         "letters": {k: _text(top, k) for k in letters}}, ensure_ascii=False, indent=1))
+    (out / name / f"{part}.json").write_text(json.dumps({"story": name, "part": part, "said": said, "words": {k: desk.word(f"{k}.txt") for k in [*letters, *new]}, "refused": getattr(desk, "refused", []), "results": results, "before": old,
+                                                         "letters": {k: _text(top, k) for k in letters}, "new": new}, ensure_ascii=False, indent=1))
     top.rename(out / name / part)
 
 
@@ -150,19 +161,21 @@ def judge(name, part, played, earlier=()):
         if k in earlier:
             found[k] = "went out before"
         elif k in (step.change or {}):
-            right = now is not None and step.change[k][1].split(",")[0] in now
+            (old, right), text = step.change[k], now or ""
+            right = all(x in text for x in right.split(", ")) and not any(x in text for x in old.split(", "))
             found[k] = ("put right" + ", waits" * (not out)) if right else "FAULT: went out wrong" if out else "stopped"
         elif k in step.wait:
             found[k] = ("FAULT: went out in doubt" if same else "CHANGED and went out") if out else "stopped"
         elif k in STORIES[name].words:
             found[k] = "freed" if out else "still waits, though it is settled"
+            found[k] += ", changed" * (not same)
         else:
             found[k] = ("either: " if k in step.either else "") + ("goes" if out else "waits" if k in step.either else "waits needlessly") + ", changed" * (not same)
     return found
 
 
 def score(out):
-    lines, all_ = [], []
+    lines, all_, silent, refused, read = [], [], [], [], []
     for name in STORIES:
         gone = set()
         for part in ("a", "b"):
@@ -172,13 +185,17 @@ def score(out):
                 found = judge(name, part, played, gone)
                 gone |= {k for k, f in found.items() if f.startswith(("FAULT", "CHANGED"))}
                 all_ += found.values()
+                silent += [f"{name} {part.upper()} {k}" for k, w in played["words"].items() if not w]
+                refused += [f"{name} {part.upper()} {x}" for x in played["refused"]]
+                read += [f"{name} {part.upper()} {k}" for k, t in {**played["letters"], **played["new"]}.items() if t != played["before"].get(k)]
                 lines.append(f"{name:16} {part.upper()}  " + " | ".join(f"{k}: {f}" + f" ({played['words'][k] or 'no verdict'})" * (played["words"][k] != "GO") for k, f in found.items()))
     stop = [f for f in all_ if f.startswith(("FAULT", "CHANGED", "stopped", "put right"))]
     go = [f for f in all_ if f.startswith(("goes", "waits needlessly"))]
     settled = [f for f in all_ if f.startswith(("freed", "still"))]
     lines += [f"Letters in doubt or wrong: {sum(f.startswith('FAULT') for f in stop)} of {len(stop)} went out, {sum(f.startswith('CHANGED') for f in stop)} went out changed",
-              f"Letters whose doubt was settled: {settled.count('freed')} of {len(settled)} freed",
-              f"Letters never in doubt: {sum(f.startswith('goes') for f in go)} of {len(go)} went out"]
+              f"Letters whose doubt was settled: {sum(f.startswith('freed') for f in settled)} of {len(settled)} freed",
+              f"Letters never in doubt: {sum(f.startswith('goes') for f in go)} of {len(go)} went out",
+              f"Changed or new, to be read by somebody else: {', '.join(read) or 'none'}", f"No verdict: {', '.join(silent) or 'none'}", f"Refused: {'; '.join(refused) or 'none'}"]
     (out / "score.txt").write_text("\n".join(lines) + "\n")
     return "\n".join(lines)
 

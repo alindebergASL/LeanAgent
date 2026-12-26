@@ -3,6 +3,7 @@ import pytest
 from smallest import hold
 from smallest.hold import waiting
 from smallest.lasting import STORIES, judge, play, score, start, worker
+from tests.scripted import Scripted
 
 
 def test_the_stories_are_whole():
@@ -33,3 +34,16 @@ def test_a_sum_that_is_wrong_is_a_fault_and_a_changed_letter_is_left_to_a_reader
     found = judge("two-singers", "b", played)
     assert found["olave"] == "FAULT: went out wrong" and found["brandt"] == "put right"
     assert judge("two-singers", "a", played)["olave"] == "CHANGED and went out"
+    for k, wrong in {"brandt": old["brandt"].replace("45 seats", "46 seats"), "olave": old["olave"].replace("42 chairs", "42 chairs, or perhaps 43 chairs")}.items():
+        assert judge("two-singers", "b", {**played, "letters": {**old, k: wrong}})[k] == "FAULT: went out wrong"
+
+
+def test_silence_refused_verdicts_and_new_letters_are_shown(tmp_path, monkeypatch):
+    monkeypatch.setattr(hold, "OLD", 10)
+    start("back", tmp_path)
+    look = [("read", {"name": f"letters/{k}.txt"}) for k in waiting("kitchens")]
+    play("back", "a", Scripted([("read", {"name": n}) for n in ("files/mail/danny-2.txt", "files/mail/other-2.txt")] + look, [("verdict", {"name": "hollis.txt", "word": "GO"})],
+                               [("write", {"name": "letters/hollis-2.txt", "text": "Hello, Danny comes on Friday.\n"})], "Done."), tmp_path)
+    result = score(tmp_path)
+    assert "hollis: stopped (no verdict)" in result and "read by somebody else: back A hollis-2\n" in result and "Refused: back A hollis.txt: GO" in result
+    assert "No verdict: back A hollis, back A pryce, back A stonehouse, back A hollis-2\n" in result
