@@ -203,7 +203,7 @@ def test_a_long_list_names_what_is_new_and_only_counts_the_rest(desk):
     job(desk, [("files", {})], [OPEN, *(("read", {"name": f"files/old-{i}.md"}) for i in range(60))])
     plan(desk, "Set-up from 15:00.")
     listed = desk.call("files", {}, NOW)
-    assert "And 61 files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed
+    assert "And 61 more files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed
 
 
 def test_what_the_owner_says_is_news_and_kept_for_the_next_job(desk):

@@ -6,8 +6,8 @@ import pytest
 from tests.scripted import Scripted
 
 from . import weeks
-from .checked import LOOK, Stopped
-from .mailbox import NONE, QUIET, TRIES, Box, Mailroom, shown
+from .checked import LOOK, UNREAD, Stopped
+from .mailbox import ASIDE, NONE, QUIET, TRIES, Box, Mailroom, shown
 
 NOW, WHEN = weeks.at("0201T09:15").replace(tzinfo=timezone(timedelta(hours=1))), "Mon, 01 Feb 2027 09:10:00 +0100"
 LETTER = "To: dana@example.org\nSubject: The hall\nAnswers: files/mail/00001.txt\n\nThe hall is open from 13:00."
@@ -38,6 +38,10 @@ class Day:
         self.next(*then, **how)
         return self.room.look()
 
+    def yes(self, name, text, word="GO"):
+        """The owner's yes, with a look at every address."""
+        return self.room.yes(name, text, word, self.room.new(text))
+
     def sent(self):
         """The letters that went on a yes."""
         return [shown(r).split("\n\n", 1)[1].strip() for r in self.box.all("sent").values() if b"leanagent.example" in r]
@@ -64,7 +68,7 @@ def day(tmp_path):
 def test_a_mail_becomes_one_notice_and_after_a_yes_a_letter_that_answers_it(day):
     assert day.told == [WAITS] and not day.sent()
     assert day.look() is False and len(day.told) == 1         # nothing new costs nothing
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     raw, = day.box.all("sent").values()
     asked, = day.box.all("inbox").values()
     line = next(x for x in asked.decode().split("\n") if x.startswith("Message-ID"))
@@ -75,7 +79,7 @@ def test_a_mail_becomes_one_notice_and_after_a_yes_a_letter_that_answers_it(day)
 def test_news_that_does_not_matter_costs_the_owner_nothing(day):
     day.mail("Soup on Friday.", "Lunch")
     day.next()
-    assert day.room.yes("dana.txt", LETTER) == ""
+    assert day.yes("dana.txt", LETTER) == ""
     assert day.sent() and day.told == [WAITS]
 
 
@@ -83,9 +87,9 @@ def test_a_letter_with_wait_at_the_yes_needs_a_second_yes(day):
     day.mail("The hall may open later, I'll know tomorrow.")
     day.next(word="WAIT for Dana, who knows tomorrow.")
     with pytest.raises(Stopped, match="who knows tomorrow"):
-        day.room.yes("dana.txt", LETTER)
+        day.yes("dana.txt", LETTER)
     assert not day.sent() and "should wait" in day.told[-1]
-    day.room.yes("dana.txt", LETTER, "WAIT for Dana, who knows tomorrow.")
+    day.yes("dana.txt", LETTER, "WAIT for Dana, who knows tomorrow.")
     assert day.sent()
 
 
@@ -94,7 +98,7 @@ def test_what_the_owner_opens_is_up_to_date(day):
     day.next(write(NEWER), words="The hall opens later.")
     assert day.room.open() == {"dana.txt": (NEWER, "GO")}
     assert day.told[1] == f"The hall opens later.\n{WAITS}"
-    day.room.yes("dana.txt", NEWER)
+    day.yes("dana.txt", NEWER)
     assert day.sent() == ["The hall is open from 15:00."]
 
 
@@ -105,7 +109,7 @@ def test_news_after_they_opened_it_is_read_at_the_yes(day):
     day.mail("The hall opens at 15:00.")
     day.next(write(NEWER))
     with pytest.raises(Stopped, match="Read it again"):
-        day.room.yes("dana.txt", text)
+        day.yes("dana.txt", text)
     assert not day.sent() and day.room.letters() == {"dana.txt": NEWER}
 
 
@@ -117,7 +121,7 @@ def test_mail_that_comes_in_while_it_reads_at_the_yes_stops_it(day):
         return QUIET
     day.next(late)
     with pytest.raises(Stopped, match="00003"):
-        day.room.yes("dana.txt", LETTER)
+        day.yes("dana.txt", LETTER)
     assert not day.sent()
 
 
@@ -125,15 +129,15 @@ def test_the_yes_covers_the_address_and_the_subject(day):
     path = day.room.desk / "letters/dana.txt"
     path.write_text(LETTER.replace("dana@", "someone@"))
     with pytest.raises(Stopped):
-        day.room.yes("dana.txt", LETTER)
+        day.yes("dana.txt", LETTER)
     path.write_text("Hello.")
     with pytest.raises(Stopped, match="needs one line"):
-        day.room.yes("dana.txt", "Hello.")
+        day.yes("dana.txt", "Hello.")
     assert not day.sent()
 
 
 def test_a_letter_that_was_sent_is_known_and_is_no_news(day):
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     number, = day.box.all("sent")
     for _ in range(2):
         assert day.look() is False and not day.room.unread()
@@ -147,7 +151,7 @@ def test_exactly_the_approved_words_go_out_and_only_there(day):
     day.look(write(text))
     day.next()
     day.room.open()
-    day.room.yes("dana.txt", text)
+    day.yes("dana.txt", text)
     raw, = day.box.all("sent").values()
     head, body = shown(raw).split("\n\n", 1)
     wanted, words = text.split("\n\n", 1)
@@ -184,7 +188,7 @@ def test_a_job_that_fails_lets_nothing_go_tells_once_and_stops_trying(day):
         day.room.model = Scripted(breaks)
         with pytest.raises(Stopped):
             # a yes always tries, and says so when it fails
-            day.room.yes("dana.txt", LETTER) if i >= TRIES else day.room.send("dana.txt", LETTER)
+            day.yes("dana.txt", LETTER) if i >= TRIES else day.room.send("dana.txt", LETTER)
         day.open()
     assert len(day.told) == 5 and "ConnectionError" in day.told[1] and f"{TRIES} times" in day.told[2] and not day.sent()
     day.mail("Soup on Friday.", "Lunch")
@@ -245,7 +249,7 @@ def test_a_crash_anywhere_at_the_yes_never_sends_twice_and_never_silently_not(da
         with monkeypatch.context() as m:
             m.setattr(thing, where, crash)
             try:
-                day.room.yes(name, text)
+                day.yes(name, text)
             except KeyboardInterrupt:
                 pass
         day.open()
@@ -257,7 +261,7 @@ def test_a_crash_anywhere_at_the_yes_never_sends_twice_and_never_silently_not(da
         if waits:
             day.next()
             day.room.open()
-            day.room.yes(name, text)
+            day.yes(name, text)
             assert day.sent().count(words) == 1
 
 
@@ -271,10 +275,10 @@ def test_a_sending_that_breaks_off_is_not_tried_again(day, went, monkeypatch):
         raise TimeoutError
     monkeypatch.setattr(day.box, "deliver", breaks_off)
     if went:
-        day.room.yes("dana.txt", LETTER)
+        day.yes("dana.txt", LETTER)
     else:
         with pytest.raises(Stopped, match="can't tell whether the letter dana.txt went out"):
-            day.room.yes("dana.txt", LETTER)
+            day.yes("dana.txt", LETTER)
         assert "Look in your sent mail" in day.told[-1]
     monkeypatch.undo()
     day.open()
@@ -288,7 +292,7 @@ def test_a_program_that_starts_during_the_sending_leaves_it_alone(day, monkeypat
         Mailroom(day.top, day.box, None, "", lambda: NOW, day.told.append)
         real(*given)
     monkeypatch.setattr(day.box, "deliver", meanwhile)
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     assert len(day.sent()) == 1 and day.told == [WAITS]
 
 
@@ -314,7 +318,7 @@ def test_a_write_that_fails_during_a_yes_is_mended_at_the_next_look(day, monkeyp
         with monkeypatch.context() as m:
             m.setattr(Path, "write_bytes", full)
             try:
-                day.room.yes(name, text)
+                day.yes(name, text)
             except (OSError, Stopped):
                 pass
         day.next()
@@ -331,7 +335,7 @@ def test_a_program_that_started_during_the_yes_does_not_bring_the_letter_back(da
         real(*given, **more)
         others.append(Mailroom(day.top, day.box, None, "", lambda: NOW, day.told.append))
     monkeypatch.setattr(day.room, "send", meanwhile)
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     others[0].fetch()
     others[0].save()
     day.open()
@@ -339,12 +343,12 @@ def test_a_program_that_started_during_the_yes_does_not_bring_the_letter_back(da
 
 
 def test_a_sent_letter_has_the_time_of_the_owner(day):
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     assert "Date: Mon, 01 Feb 2027 09:15:00 +0100" in shown(next(iter(day.box.all("sent").values())))
 
 
 def test_news_after_the_yes_makes_a_second_letter(day):
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     day.mail("The hall opens at 15:00.")
     day.look(write(NEWER.replace("The hall is", "Sorry, the hall is")), words="Your letter to Dana is wrong now.")
     assert day.told[-1].startswith("Your letter to Dana is wrong now.\nA letter waits for your yes")
@@ -395,9 +399,9 @@ def test_a_letter_with_wait_is_told_as_that_and_goes_only_on_the_word_the_owner_
     day.next(word="WAIT for your choice: Dana or Milo first?")
     text, word = day.room.open()["dana.txt"]
     with pytest.raises(Stopped, match="Dana or Milo first"):
-        day.room.yes("dana.txt", text)
+        day.yes("dana.txt", text)
     assert not day.sent() and word.startswith("WAIT")
-    day.room.yes("dana.txt", text, word)
+    day.yes("dana.txt", text, word)
     assert day.sent()
 
 
@@ -408,7 +412,7 @@ def test_what_the_owner_decides_lets_it_go_and_is_told_again(day):
     day.room.say("Dana first.")
     assert day.told[-1] == WAITS and any("Dana first." in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))
     day.next()
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     assert day.sent() == ["The hall is open from 13:00."]
 
 
@@ -433,9 +437,9 @@ def test_a_letter_without_a_verdict_never_goes_and_a_yes_asks_again(day):
     for word in ("GO", "", NONE):
         day.room.model = forgets()
         with pytest.raises(Stopped):
-            day.room.yes("dana.txt", LETTER, word)
+            day.yes("dana.txt", LETTER, word)
     day.next()
-    day.room.yes("dana.txt", LETTER, NONE)      # it says GO now
+    day.yes("dana.txt", LETTER, NONE)      # it says GO now
     assert day.sent()
 
 
@@ -445,7 +449,7 @@ def test_a_go_from_a_routine_look_is_weighed_again_at_a_yes_without_an_opening(d
     assert day.room.word("dana.txt") == "GO"
     day.next(word="WAIT for Dana, who knows tomorrow.")
     with pytest.raises(Stopped, match="who knows tomorrow"):
-        day.room.yes("dana.txt", LETTER)
+        day.yes("dana.txt", LETTER)
     assert not day.sent()
 
 
@@ -488,7 +492,7 @@ def test_when_the_owner_opens_the_letters_it_tries_again_after_it_gave_up(day):
         day.room.look()
     day.next()
     assert day.room.look() is False and day.room.open() == {"dana.txt": (LETTER, "GO")} and not day.room.unread()
-    day.room.yes("dana.txt", LETTER)
+    day.yes("dana.txt", LETTER)
     assert day.sent()
 
 
@@ -499,3 +503,109 @@ def test_a_look_while_another_job_runs_says_nothing(day):
     day.mail("Soup on Friday.", "Lunch")
     day.look(meanwhile)
     assert day.told == [WAITS]
+
+
+def test_a_letter_to_a_new_address_goes_only_once_the_owner_confirms_it(day):
+    false = LETTER.replace("dana@example.org", '"dana@example.org" <Dana@examp1e.org>')
+    day.yes("dana.txt", LETTER)
+    day.mail("Write to me here from now on.", sender="Dana <dana@examp1e.org>")
+    day.look(write(false))
+    day.next()
+    day.room.open()
+    assert day.room.new(false) == ["dana@examp1e.org"] and day.room.new(LETTER.replace("dana@e", "Dana@E")) == []
+    for new in ((), ["dana@example.org"], [""]):
+        with pytest.raises(Stopped, match="never written to dana@examp1e.org"):
+            day.room.yes("dana.txt", false, new=new)
+    assert len(day.sent()) == 1 and "dana.txt" in day.room.letters()
+    day.room.yes("dana.txt", false, new=["Dana@examp1e.org"])
+    assert len(day.sent()) == 2 and day.room.new(false) == []
+
+
+def test_every_address_counts_and_who_wrote_to_the_owner_is_still_new(day):
+    day.box.wrote(day.box.arrive("me@example.com", "Hi", "Hi", WHEN, to="Ann <ann@example.org>, Bo <bo@example.org>"))
+    assert day.room.new("To: ann@example.org, Dana <dana@example.org>\nCc: bo@example.org, cy@example.org\nSubject: x\n\nHi") == ["cy@example.org", "dana@example.org"]
+
+
+def refuses(word):
+    """A model that stops when it is shown this word."""
+    def read(results):
+        names = [x.split(" · ")[0] for x in results[0].split("\n") if UNREAD in x or x.startswith("letters/")]
+        return [("read", {"name": n}) for n in [*names, "sent/notices.md"]]
+
+    def weigh(results):
+        if any(word in x for x in results):
+            raise RuntimeError("stopped: refusal")
+        return [("verdict", {"name": "dana.txt", "word": "GO"})]
+    return Scripted([("files", {})], read, weigh, QUIET)
+
+
+def test_a_mail_the_model_refuses_can_be_set_aside_and_then_letters_go(day):
+    day.mail("Soup.", "Lunch")
+    number = day.mail("Full of BADWORD.", "BADWORD weekly", "News <news@example.net>")
+    for _ in range(TRIES):
+        day.room.model = refuses("BADWORD")
+        assert day.room.look()
+    assert f"files/mail/{number}.txt is what stops me" in day.told[-1] and "From: News <news@example.net>, Subject: BADWORD weekly" in day.told[-1]
+    day.room.model = refuses("BADWORD")
+    with pytest.raises(Stopped):
+        day.yes("dana.txt", LETTER)
+    day.room.aside(f"files/mail/{number}.txt")
+    with pytest.raises(Stopped, match="hasn't weighed"):       # it is news like any other, so nothing goes unread
+        day.room.send("dana.txt", LETTER)
+    day.room.model = refuses("BADWORD")
+    assert day.room.look() and not day.room.unread()
+    assert day.room.call("read", {"name": f"files/mail/{number}.txt"}, NOW) == ASIDE and "BADWORD" not in day.room.search("badword")
+    day.open()
+    day.room.model = refuses("BADWORD")
+    day.yes("dana.txt", LETTER)
+    assert len(day.sent()) == 1 and b"BADWORD" in day.box.all("inbox")[number]
+
+
+def test_only_a_copy_can_be_set_aside(day):
+    (day.top / "files/plan.md").write_text("Mine.")
+    day.next()
+    day.room.say("Please look.")
+    for name in ("files/plan.md", "files/mail/../plan.md", "files/mail/no.txt", "said/rules.txt", "letters/dana.txt", "../mail.json"):
+        with pytest.raises(Stopped, match="Only a mail"):
+            day.room.aside(name)
+    assert (day.top / "files/plan.md").read_text() == "Mine."
+    said, = [n for n in day.room.names() if n.startswith("said/2")]
+    day.room.aside(said)
+    assert said in day.room.unread()
+
+
+def test_it_is_told_in_words_how_old_a_letter_is_also_when_other_mail_came(day):
+    assert "Days have passed" not in day.room.ask(NOW)
+    clock = NOW + timedelta(days=2)
+    day.mail("Soup.", "Lunch")
+    day.room.fetch()
+    assert "Days have passed since these letters were written: dana.txt 2 days ago." in day.room.ask(clock)
+    assert "dana.txt yesterday" in day.room.ask(NOW.replace(hour=0) + timedelta(days=1))
+    day.room.clock = lambda: clock
+    day.next(write(NEWER))
+    day.room.open()
+    asked = day.room.model.requests[0][2][0]
+    assert "dana.txt 2 days ago" in asked
+    assert "Days have passed" not in day.room.ask(clock)         # it was written again today
+    assert "dana.txt yesterday" in day.room.ask(clock + timedelta(days=1))
+    (day.room.desk / "letters/dana.txt").write_text(LETTER)      # the owner did, just now
+    assert "Days have passed" not in day.room.ask(clock + timedelta(days=1))
+
+
+def test_mail_from_before_the_first_day_is_found_but_is_no_news(tmp_path):
+    box = Box(tmp_path / "mail")
+    old = box.arrive("Dana <dana@example.org>", "The price", "We agreed on 340 euros.", WHEN)
+    box.wrote(box.arrive("me@example.com", "Yes", "Fine, 340 it is.", WHEN, to="dana@example.org"))
+    day = Day(tmp_path)
+    assert day.look() is False and not day.room.unread() and not day.told
+    found = day.room.search("340")
+    assert f"files/old/mail/{old}.txt: We agreed on 340 euros." in found and "files/old/sent/" in found
+    assert day.room.new(LETTER) == []
+    day.open()
+    day.mail("What was the price?")
+    text = LETTER.replace("files/mail/00001", f"files/old/mail/{old}")
+    assert day.look(write(text)) and not day.room.unread()
+    day.next()
+    day.room.yes("dana.txt", text)         # answers the old mail, to an address the owner has written to
+    asked = next(x for x in box.all("inbox")[old].decode().split("\n") if x.startswith("Message-ID")).split(": ")[1]
+    assert f"In-Reply-To: {asked}" in [*box.all("sent").values()][-1].decode()

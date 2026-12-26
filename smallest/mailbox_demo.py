@@ -57,14 +57,19 @@ def play(top, say=print):
     does({"name": "letters/dana.txt", "text": DANA.format("15:00")}, words="Milo's van comes at 15:00, not 13:00. I changed the letter to Dana. Your plan still says 13:00.")
     say("10:45  owner    says yes to the letter they read")
     try:
-        room.yes("dana.txt", read)
+        room.yes("dana.txt", read, new=room.new(read))
     except Stopped as why:
         say(f"10:45  stopped  {why}")
     until("11:00")
     does()
     read, word = room.open()["dana.txt"]
     say(f"11:00  owner    opens it again ({word}) and says yes. It says: {read.splitlines()[6]}")
-    room.yes("dana.txt", read)
+    try:
+        room.yes("dana.txt", read)
+    except Stopped as why:
+        say(f"11:00  stopped  {why}")
+    say("11:00  owner    knows the address from Dana's own mail, and confirms it")
+    room.yes("dana.txt", read, new=room.new(read))
     raw, = box.all("sent").values()
     say("11:00  sent     " + shown(raw).strip().replace("\n", "\n                "))
     until("14:00")

@@ -66,7 +66,7 @@ class Plain:
         """When each file last changed, in the made-up time: whatever is different since the last look changed now."""
         path = self.top / "times.json"
         old = json.loads(path.read_text()) if path.exists() else {}
-        new = {n: (t, old[n][1] if n in old and old[n][0] == t else f"{now:%A %d %B, %H:%M}")
+        new = {n: old[n] if n in old and old[n][0] == t else [t, f"{now:%A %d %B, %H:%M}", f"{now:%Y-%m-%d}"]
                for n, p in self.names().items() for t in [show(p)]}
         save(path, json.dumps(new))
         return new
@@ -75,7 +75,7 @@ class Plain:
         names = self.names()
         try:
             if name == "files":
-                return "\n".join(f"{n} · {when}" for n, (_, when) in self.changed(now).items())
+                return "\n".join(f"{n} · {when}" for n, (_, when, *_) in self.changed(now).items())
             file = posixpath.normpath(given["name"])       # one name for one file, however it is written
             if name == "read":
                 text = show(names[file]) if file in names else "There is no such file."

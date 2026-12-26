@@ -12,6 +12,7 @@ import json
 import posixpath
 import re
 from contextlib import contextmanager
+from datetime import date
 
 from .plain import INSTRUCTIONS, TOOLS, Plain, _tool, save, show
 
@@ -100,8 +101,17 @@ The owner's rules come""")
         came since the last time, also what a routine look has read, and once a day in any case. Give it to `work` with opening=True."""
         letters, files = [n[8:] for n in self.names() if n.startswith("letters/")], sorted({*self.unread(), *self.since})
         if letters and (files or self.day != f"{now:%Y-%m-%d}" or not all(map(self.word, letters))):
-            return LOOK.format(files=", ".join(files) or "nothing, but the letters are not from today or have no verdict")
+            return LOOK.format(files=", ".join(files) or "nothing, but the letters are not from today or have no verdict") + self._ages(letters, now)
         return ""
+
+    def _ages(self, letters, now):
+        """How many days ago each letter got its words, since "tomorrow" in it is then another day."""
+        path = self.top / "times.json"
+        times, names = json.loads(path.read_text()) if path.exists() else {}, self.names()
+        rows = [(n, times.get(f"letters/{n}", [])) for n in letters]        # a row from before this has no day, and one with other words is newer
+        days = {n: (now.date() - date.fromisoformat(row[2])).days for n, row in rows if len(row) > 2 and row[0] == show(names[f"letters/{n}"])}
+        old = [f"{n} {'yesterday' if d == 1 else f'{d} days ago'}" for n, d in days.items() if d > 0]
+        return f" Days have passed since these letters were written: {', '.join(old)}. Check every day and time in them against today." if old else ""
 
     def search(self, words):
         """The lines with these words. A word that few lines have counts for more. This doesn't count as reading a file."""
@@ -137,7 +147,7 @@ The owner's rules come""")
             old = [n for n, _ in rows if n.startswith(("files/", "said/")) and n not in unread]
             hidden = set(old) if len(old) > LISTED else set()
             return "\n".join([x + f" · {self.last(n[8:])}" * bool(n.startswith("letters/") and (self.word(n[8:]) or self.last(n[8:])[:4] == "WAIT")) + f" · {UNREAD}" * (n in unread) for n, x in rows if n not in hidden] + [f"{n} · gone since you last looked" for n in gone]
-                             + [f"And {len(hidden)} files of the owner that you have read and that haven't changed. Search finds them."] * bool(hidden))
+                             + [f"And {len(hidden)} more files of the owner, none of them new. Search finds them."] * bool(hidden))
         if name == "read" and is_now and (not file.startswith("sent/") or file in self.known):
             self._see(file, show(there[file]), is_now != self.known.get(file))
         elif answer == "Written.":

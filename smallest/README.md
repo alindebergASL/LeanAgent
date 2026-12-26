@@ -454,14 +454,35 @@ Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens be
 
 ## A made-up mailbox (25 December 2026, scripted only)
 
-`smallest/mailbox.py` (279 non-blank lines, 88 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
+`smallest/mailbox.py` (311 non-blank lines, about 90 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
 
-- **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. What the owner really sent comes in too, in `files/sent/`. Text, HTML, invitations and forwarded mails are shown, and anything else is named as not shown. Mail from before the first day doesn't.
+- **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. What the owner really sent comes in too, in `files/sent/`. Text, HTML, invitations and forwarded mails are shown, and anything else is named as not shown. Mail from before the first day goes to `files/old/`, see below.
 - **Letters out.** A letter has its address and subject inside it, so the owner's yes covers them. The yes sends exactly that text, as an answer to the right mail, and only to the made-up mailbox. Andrew chose this on 25 December 2026, for made-up mail only. The assistant has no tool that sends.
 - **Once or not at all.** If the program stops during a yes, a letter that surely didn't go waits for another yes. If it can't tell whether the letter went, it doesn't send it again and tells the owner to look in their sent mail. If the letter did go, a notice says so. A yes that broke off is mended at the next look, also without a new start.
 - **A notice.** The assistant's last words of a job, or nothing if it says "Nothing new." The program adds each new letter that waits, and says so when a job fails. After three tries on the same news it stops until something new comes or the owner opens the letters.
 - **GO or WAIT.** Beside each letter stands the assistant's verdict from `checked.py`. A plain yes sends only a letter with GO. A letter with WAIT goes only if the owner saw that and says yes to it all the same. A letter without a verdict never goes; the owner sees that the assistant hasn't said, and a yes asks it again. The notice says which letters should wait and what for, and the owner answers with `say`.
 - **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. At the opening it weighs every letter again against all that came since the last time, also what a routine look had read already. That is at least one job a day if letters wait. A yes to a letter that nobody opened does the same first. The other two cost nothing without news.
+
+### Four holes closed (26 December 2026, scripted only)
+
+The research of 25 December tried these on the mailbox. Each has a test, and none adds a rule to the check.
+
+| Before | Now |
+| --- | --- |
+| A letter to a false colleague (dana@examp1e.org) went out on a plain yes | It stays until the owner confirms the address, `yes(..., new=[...])`. `new(text)` gives the addresses that the owner has never written to, for a screen to show |
+| One mail that the model refuses held back every letter for good | `aside(name)`: the owner read that mail themselves. The assistant gets a line that says so in its place, which is news like any other, so the letters are weighed once more. The notice after the third try names the mails it can be |
+| Nothing said that days had passed if other mail came too | The job at the opening says "dana.txt 2 days ago", counted from when the letter last got new words, and asks to check every day and time in it |
+| Mail from before the first day couldn't be found | It is in `files/old/`, where search finds it. It is no news, and the assistant is told that it hasn't read it |
+
+The assistant's instructions got two more sentences: facts come from the mails and not from its notes, and a new dated line replaces the old one.
+
+What stays open:
+
+- **An address is known once the owner has written to it**, also by a reply to everybody. So every first letter to somebody costs the owner one more look, also an honest one. Nothing says that a new address looks like a known one.
+- The program can't tell which mail stops the model. With several unread ones the owner may set aside the wrong one first, and each wrong guess costs up to three more jobs. A mail that was set aside doesn't come back, and only the owner knows what was in it.
+- A file of the owner's own that the model refuses can't be set aside, since it is the only copy. They have to change or move it.
+- Old mail is filed only when the mailbox is first set up. 10,000 old mails took 15 seconds then, and make each job about 8 seconds longer.
+- No real model has read the new words: whether it corrects "tomorrow", searches old mail or keeps its notes clean isn't known.
 
 ### Where a letter should wait (`python -m smallest.mailbox_days`, 400 days, 1,200 letters a row)
 
