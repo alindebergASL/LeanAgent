@@ -187,7 +187,7 @@ def test_a_search_finds_the_line_and_is_not_a_reading(desk):
         (desk.top / f"files/old-{i}.md").write_text(f"The price of the hall, number {i}.\nNothing else.")
     (desk.top / "files/tents.md").write_text("Heading\nBrightwater:  the price is 1,980 euros.")
     found = desk.call("search", {"words": "price Brightwater?"}, NOW).split("\n")
-    assert found[0] == "files/tents.md: Brightwater: the price is 1,980 euros." and len(found) == 20
+    assert found[0] == "files/tents.md: Brightwater: the price is 1,980 euros." and len(found) == 41 and "261 more lines" in found[-1]
     assert "files/tents.md" in desk.unread()
     assert desk.call("search", {"words": "tents"}, NOW).startswith("files/tents.md: ")         # by its name too
     for nothing in ("zebra", "", "?"):

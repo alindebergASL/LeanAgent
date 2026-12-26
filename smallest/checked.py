@@ -20,7 +20,7 @@ UNREAD = "not read as it is now"
 LOOK = ("This is new, changed or gone: {files}. Look at the list of files, read what is new, and read every letter that waits. "
         "Put right every letter and page it matters for. If nothing matters, change nothing. Then give a verdict on every letter that waits.")
 BROKEN = "a job that was not finished"
-FOUND, LISTED = 20, 50      # lines a search shows, and how many of the owner's files the list names when all are read
+FOUND, LISTED = 40, 50      # lines a search shows, and how many of the owner's files the list names when all are read
 
 
 def mark(text):
@@ -101,28 +101,32 @@ The owner's rules come""")
         came since the last time, also what a routine look has read, and once a day in any case. Give it to `work` with opening=True."""
         letters, files = [n[8:] for n in self.names() if n.startswith("letters/")], sorted({*self.unread(), *self.since})
         if letters and (files or self.day != f"{now:%Y-%m-%d}" or not all(map(self.word, letters))):
-            return LOOK.format(files=", ".join(files) or "nothing, but the letters are not from today or have no verdict") + self._ages(letters, now)
+            return LOOK.format(files=", ".join(files) or "nothing, but the letters are not from today or have no verdict")
         return ""
 
-    def _ages(self, letters, now):
+    def _ages(self, now):
         """How many days ago each letter got its words, since "tomorrow" in it is then another day."""
         path = self.top / "times.json"
         times, names = json.loads(path.read_text()) if path.exists() else {}, self.names()
-        rows = [(n, times.get(f"letters/{n}", [])) for n in letters]        # a row from before this has no day, and one with other words is newer
+        rows = [(n[8:], times.get(n, [])) for n in names if n.startswith("letters/")]        # a row from before this has no day, and one with other words is newer
         days = {n: (now.date() - date.fromisoformat(row[2])).days for n, row in rows if len(row) > 2 and row[0] == show(names[f"letters/{n}"])}
         old = [f"{n} {'yesterday' if d == 1 else f'{d} days ago'}" for n, d in days.items() if d > 0]
         return f" Days have passed since these letters were written: {', '.join(old)}. Check every day and time in them against today." if old else ""
 
     def search(self, words):
-        """The lines with these words. A word that few lines have counts for more. This doesn't count as reading a file."""
-        lines = [(n, " ".join(x.split())) for n, p in self.names().items() for x in show(p).split("\n") if x.strip()]
+        """The lines with these words. A word that few lines have counts for more. Of equal lines old mail comes last, and the newest mail first.
+        This doesn't count as reading a file."""
+        mail, names = re.compile("files/(old/)?(mail|sent)/"), self.names()
+        order = [n for n in names if not mail.match(n)] + sorted(filter(mail.match, names), key=lambda n: (not n.startswith("files/old/"), n.split("/")[-1]), reverse=True)
+        lines = [(n, " ".join(x.split())) for n in order for x in show(names[n]).split("\n") if x.strip()]
         score = dict.fromkeys(range(len(lines)), 0)
         for word in set(re.findall(r"\w+", words.lower())):
             hits = [i for i, x in enumerate(lines) if word in " ".join(x).lower()]
             for i in hits:
                 score[i] += 1 / len(hits)
-        best = [i for i in sorted(score, key=lambda i: -score[i])[:FOUND] if score[i]]
-        return "\n".join(f"{lines[i][0]}: {lines[i][1][:300]}" for i in best) or "No line has any of these words."
+        best = [i for i in sorted(score, key=lambda i: -score[i]) if score[i]]
+        more = [f"{len(best) - FOUND} more lines have one of these words."] * (len(best) > FOUND)
+        return "\n".join([f"{lines[i][0]}: {lines[i][1][:300]}" for i in best[:FOUND]] + more) or "No line has any of these words."
 
     def call(self, name, given, now):
         if name in ("read", "search", "files"):
@@ -145,7 +149,8 @@ The owner's rules come""")
             self.known = {n: m for n, m in self.known.items() if n in there}
             rows = [(x.rpartition(" · ")[0], x) for x in answer.split("\n")]
             old = [n for n, _ in rows if n.startswith(("files/", "said/")) and n not in unread]
-            hidden = set(old) if len(old) > LISTED else set()
+            mail = [n for n in old if re.match(r"files/(old/)?(mail|sent)/", n)]
+            hidden = {n for some in (mail, [n for n in old if n not in mail]) if len(some) > LISTED for n in some}      # many mails don't hide the owner's own files
             return "\n".join([x + f" · {self.last(n[8:])}" * bool(n.startswith("letters/") and (self.word(n[8:]) or self.last(n[8:])[:4] == "WAIT")) + f" · {UNREAD}" * (n in unread) for n, x in rows if n not in hidden] + [f"{n} · gone since you last looked" for n in gone]
                              + [f"And {len(hidden)} more files of the owner, none of them new. Search finds them."] * bool(hidden))
         if name == "read" and is_now and (not file.startswith("sent/") or file in self.known):
@@ -187,7 +192,7 @@ The owner's rules come""")
                 self._say("rules.txt", rules)
                 if owner:
                     self._say(f"{now:%Y-%m-%d %H.%M}, {len([*(self.desk / 'said').iterdir()])}.txt", job)
-                said = super().work(job, model, now, rules, steps)
+                said = super().work(job + self._ages(now), model, now, rules, steps)
             except BaseException:
                 self._load()
                 raise

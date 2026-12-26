@@ -207,6 +207,7 @@ def test_a_model_that_never_reads_the_news_does_not_go_on_for_ever(day):
 @pytest.mark.parametrize("text, why", [
     ("The hall is open.", "needs one line"), ("To: Dana\nSubject: Hall\n\nHi", "mail address"), ("To: a@b.c\nBcc: x@y.z\nSubject: Hall\n\nHi", "bcc"),
     ("To: a@b.c\nSubject: Hall\n\n", "needs one line"), ("To: a@b.c\nTo: x@y.z\nSubject: Hall\n\nHi", "needs one line"), ("To: a@b.c\nCc: x\nSubject: Hall\n\nHi", "mail address"),
+    ("To: d\u0430na@example.org\nSubject: Hall\n\nHi", "plain letters"), ("To: dana@example.org\u200b\nSubject: Hall\n\nHi", "plain letters"),
     ("To: a@b.c\nSubject: =?utf-8?B?UGF5IDkwMA==?=\n\nHi", "plain words")])
 def test_a_letter_that_could_not_be_sent_is_refused(day, text, why):
     for name in ("letters/b.txt", "./x/../letters/b.txt"):
@@ -575,21 +576,29 @@ def test_only_a_copy_can_be_set_aside(day):
 
 
 def test_it_is_told_in_words_how_old_a_letter_is_also_when_other_mail_came(day):
-    assert "Days have passed" not in day.room.ask(NOW)
+    assert "Days have passed" not in day.room._ages(NOW)
     clock = NOW + timedelta(days=2)
     day.mail("Soup.", "Lunch")
     day.room.fetch()
-    assert "Days have passed since these letters were written: dana.txt 2 days ago." in day.room.ask(clock)
-    assert "dana.txt yesterday" in day.room.ask(NOW.replace(hour=0) + timedelta(days=1))
+    assert "Days have passed since these letters were written: dana.txt 2 days ago." in day.room._ages(clock)
+    assert "dana.txt yesterday" in day.room._ages(NOW.replace(hour=0) + timedelta(days=1))
     day.room.clock = lambda: clock
     day.next(write(NEWER))
     day.room.open()
     asked = day.room.model.requests[0][2][0]
     assert "dana.txt 2 days ago" in asked
-    assert "Days have passed" not in day.room.ask(clock)         # it was written again today
-    assert "dana.txt yesterday" in day.room.ask(clock + timedelta(days=1))
+    assert "Days have passed" not in day.room._ages(clock)         # it was written again today
+    assert "dana.txt yesterday" in day.room._ages(clock + timedelta(days=1))
     (day.room.desk / "letters/dana.txt").write_text(LETTER)      # the owner did, just now
-    assert "Days have passed" not in day.room.ask(clock + timedelta(days=1))
+    assert "Days have passed" not in day.room._ages(clock + timedelta(days=1))
+
+
+def test_a_small_change_in_a_routine_look_is_told_how_old_the_letter_is(day):
+    day.room.clock = lambda: NOW + timedelta(days=1)
+    day.mail("The hall opens at 15:00.")
+    assert day.look(write(NEWER)) and "dana.txt yesterday" in day.room.model.requests[0][2][0]
+    day.room.say("Dana first.")
+    assert all("Days have passed" not in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))        # only the owner's words are kept as theirs
 
 
 def test_mail_from_before_the_first_day_is_found_but_is_no_news(tmp_path):
@@ -599,13 +608,110 @@ def test_mail_from_before_the_first_day_is_found_but_is_no_news(tmp_path):
     day = Day(tmp_path)
     assert day.look() is False and not day.room.unread() and not day.told
     found = day.room.search("340")
-    assert f"files/old/mail/{old}.txt: We agreed on 340 euros." in found and "files/old/sent/" in found
+    assert f"files/old/mail/2027-02-01 {old}.txt: We agreed on 340 euros." in found and "files/old/sent/" in found
     assert day.room.new(LETTER) == []
     day.open()
     day.mail("What was the price?")
-    text = LETTER.replace("files/mail/00001", f"files/old/mail/{old}")
+    text = LETTER.replace("files/mail/00001", f"files/old/mail/2027-02-01 {old}")
     assert day.look(write(text)) and not day.room.unread()
     day.next()
     day.room.yes("dana.txt", text)         # answers the old mail, to an address the owner has written to
     asked = next(x for x in box.all("inbox")[old].decode().split("\n") if x.startswith("Message-ID")).split(": ")[1]
     assert f"In-Reply-To: {asked}" in [*box.all("sent").values()][-1].decode()
+
+
+def test_old_mail_does_not_hide_what_is_newer_or_the_owner_s_own(tmp_path):
+    box = Box(tmp_path / "mail")
+    for i in range(60):
+        box.arrive("Dana <dana@example.org>", "The hall", f"The hall costs {300 + i} euros.", WHEN)
+    day = Day(tmp_path)
+    (tmp_path / "files/prices.md").write_text("The hall costs clubs 280 euros.")
+    day.next()
+    day.room.say("The hall costs schools 270 euros.")
+    day.mail("The hall costs 400 euros.")
+    day.room.fetch()
+    found = day.room.search("hall costs euros").split("\n")
+    assert {x.split(" costs ")[1] for x in found[:3]} == {"clubs 280 euros.", "schools 270 euros.", "400 euros."}
+    assert found[3].endswith("359 euros.") and "more lines have one of these words" in found[-1]
+    listed = day.room.call("files", {}, NOW)
+    assert "files/prices.md" in listed and "files/old/" not in listed and "And 60 more files" in listed
+
+
+def test_the_owner_is_told_to_set_aside_only_what_can_be_at_fault(day):
+    number = day.mail("Full of BADWORD.", "BADWORD weekly")
+    for i in range(TRIES):          # other mail keeps coming
+        day.room.model = refuses("BADWORD")
+        day.room.look()
+        day.mail(f"Soup {i}.", "Lunch")
+    assert f"files/mail/{number}.txt is what stops me" in day.told[-1] and day.told[-1].count("is what stops me") == 1 and "tell me what it changes" in day.told[-1]
+
+
+def test_when_the_model_cannot_be_reached_no_mail_is_blamed(day):
+    day.mail("The hall opens at 15:00.")
+    for _ in range(TRIES):
+        day.room.model = Scripted(breaks)
+        day.room.look()
+    assert f"{TRIES} times" in day.told[-1] and "set it aside" not in day.told[-1]
+
+
+def test_a_file_of_the_owner_s_own_in_the_folder_for_old_mail_is_never_set_aside(day):
+    (day.top / "files/old").mkdir(exist_ok=True)
+    (day.top / "files/old/contract.txt").write_text("Mine.")
+    with pytest.raises(Stopped, match="Only a mail"):
+        day.room.aside("files/old/contract.txt")
+    assert (day.top / "files/old/contract.txt").read_text() == "Mine."
+
+
+def test_mail_that_comes_after_a_first_start_that_broke_off_is_news(tmp_path, monkeypatch):
+    from pathlib import Path
+    real, step, broke = Path.write_bytes, 0, True
+    while broke:
+        step, count, broke, top = step + 1, 0, False, tmp_path / str(step)
+        box = Box(top / "mail")
+        for i in range(3):
+            box.arrive("Dana <dana@example.org>", f"Old {i}", f"It was {i}40.", WHEN)
+
+        def stops(path, data):
+            nonlocal count, broke
+            count += path.parent.name not in ("inbox", "sent")
+            if count == step and path.parent.name not in ("inbox", "sent"):
+                broke = True
+                raise KeyboardInterrupt
+            return real(path, data)
+        with monkeypatch.context() as m:
+            m.setattr(Path, "write_bytes", stops)
+            try:
+                Mailroom(top, box, None, "", lambda: NOW)
+            except KeyboardInterrupt:
+                pass
+        started = (top / "mail.json").exists()
+        number = box.arrive("Dana <dana@example.org>", "New", "It is 990.", WHEN)
+        room = Mailroom(top, box, None, "", lambda: NOW)
+        room.fetch()
+        assert all(f"{i}40" in room.search(f"{i}40") for i in range(3))
+        assert room.unread() == [f"files/mail/{number}.txt"] or not started     # before anything was kept, it hadn't begun
+    assert step > 4
+
+
+def test_old_mail_with_a_broken_date_is_kept_and_the_newest_comes_first(tmp_path):
+    box = Box(tmp_path / "mail")
+    for when in ("Mon, 07 Dec 2026 09:00:00 +0100", "Tue, 03 Nov 2026 09:00:00 +0100", "no day", ""):      # the numbers don't follow the dates
+        (box.top / f"inbox/{len(box.all('inbox')):05}.eml").write_bytes(f"From: a@b.c\nDate: {when}\nSubject: x\n\nIt costs 1 euro.".encode())
+    found = [x.split(":")[0] for x in Day(tmp_path).room.search("costs").split("\n")]
+    assert found[:2] == ["files/old/mail/2026-12-07 00000.txt", "files/old/mail/2026-11-03 00001.txt"] and len(found) == 4
+
+
+def test_a_second_mail_that_stops_it_is_named_once_the_first_is_set_aside(day):
+    def looks():
+        for _ in range(TRIES):
+            day.room.model = refuses("BADWORD")
+            day.room.look()
+    first = day.mail("BADWORD.", "One")
+    looks()
+    second = day.mail("BADWORD.", "Two")
+    day.room.aside(f"files/mail/{first}.txt")
+    looks()
+    assert f"files/mail/{second}.txt is what stops me" in day.told[-1] and first not in day.told[-1]
+    day.room.aside(f"files/mail/{second}.txt")
+    looks()
+    assert not day.room.unread()
