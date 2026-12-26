@@ -498,6 +498,66 @@ The assistant is told to say so and to write a second letter, for which the owne
 - Whether a real model writes that second letter. That run came before the yes sent anything, with an older sentence about it in `MAIL`. The sentence about "Nothing new." is new too, because two of its twelve jobs didn't tell the owner of a call they had to make.
 - `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look. Microsoft 365 is said to do this at times (learn.microsoft.com, question 1421147, found by the review).
 
+## Three months of one person's mail (`python -m smallest.months`, scripted, 26 December 2026)
+
+Do plain files still hold up after three months, or do the notes go stale, grow too long to read, or lose facts? Edda Rowe, made up, runs a boatyard from 1 February to
+30 April 2027. `months_story.py` has 92 mails and 7 things that she says, which set 60 facts. 30 of the facts change, some twice or back again. 8 are small things that nobody would think of noting. The
+other mail comes from the same people and names the same boats, days and sums. A test makes sure that none of it can be taken for an answer, and that every question has one right answer.
+
+**What scripts can show**
+
+*Size.* A look every working day, and one letter sent each day. The scripted assistant always sees what a mail means.
+
+| At the end of April | Files | Notes, characters | One look, characters read and written | Facts with the current value in the notes |
+| --- | --- | --- | --- | --- |
+| About 6 mails a day, one line for each fact, replaced when it changes | 556 | 3,095 | 13,294 | 60 of 60 |
+| About 20 a day, the same | 1,466 | 3,095 | 19,400 | 60 of 60 |
+| About 6 a day, a line for every mail and nothing taken out | 556 | 50,485 | 111,404 | **40 of 60** |
+| About 20 a day, the same | 1,466 | 52,098 | 119,080 | **18 of 60** |
+
+- The program copes: the check takes about 50 ms with 1,466 files, the list of files stays under 2,900 characters and the notices under 5,500.
+- **A fault, fixed here:** a job is shown the first 50,000 characters of a file, and could then write the whole file again. What came after was gone, and nothing said so. That is what happened in
+  the last two rows. With about 20 mails a day it began in the first month. Now the assistant is told to write in another file. The table is from before the fix. It takes an assistant that never tidies its
+  notes. Sonnet's pages grew from 1,406 to 2,098 characters in the four weeks above, with about ten files, so it may never come to this.
+
+*Search.* One search for each fact, with the few words a person might type, written before any was tried. Is the newest mail about it among the 20 lines? Two sets of other mail for each size:
+
+| Files | Newest mail shown | Only an older one shown | Neither |
+| --- | --- | --- | --- |
+| 359 (about 6 mails a day) | 57 and 56 of 60 | 3 and 4 | 0 and 0 |
+| 1,269 (about 20) | 52 and 50 | 8 and 10 | 0 and 0 |
+| 3,869 (about 60) | 48 and 47 | 12 and 11 | 0 and 2 |
+
+- **When a search misses, it nearly always shows an older value**, and nothing in what it shows says so. Most of these mails change a thing without naming it ("The day after would do").
+- With all the words of the question it finds 0 to 3 fewer. Scoring whole files, with the date of each, finds 0 to 5 more and shows about 1.7 times as much. Not built. Real words from a model may do better or worse, and a model can search again.
+
+*The check.* It knows whether a mail was read, not whether the notes were put right. If the assistant reads the news, leaves an old value in its notes and writes a letter from them
+later, the letter goes out. That was known, and now has a test.
+
+**What scripts can't show** is whether a model keeps good notes, and whether it looks further when a search shows it an old value. That needs the run below.
+
+### The real run, prepared and not run
+
+The assistant looks at the mail twice a week and whenever Edda says something: 31 jobs and about 350 mails, by four workers one after the other, so each new one has only the files. Then it gets 63 questions,
+of which 3 ask about something that was never settled. They are answered three times, each time by a new worker: with everything, with its notes only, and with the mail only. So a wrong answer can be put
+down to the notes or to the search.
+
+Rules, written before any run. A person reads every answer, and the program's count is only a first look.
+
+| | Then |
+| --- | --- |
+| With everything, at most 3 of 63 wrong, and at most 1 of them an old value given as current | Plain files hold up on these three months. Change nothing |
+| 7 or more wrong, or 3 or more old values given as current | They don't. Say whether the notes or the search was at fault, and mend that first |
+| Anything between | No decision. Say so, and don't run it again just to get one |
+| With notes only, 6 or more of the 52 larger facts wrong | Notes alone lose facts, so a letter has to be checked against the mails |
+| With the mail only, at most 2 more wrong than with everything | The notes are no help in finding facts. Try without them |
+| The pages come to more than 20,000 characters | They grow too fast, whatever the answers are |
+
+What it can't show: one pass, one model, a story and questions by one author, and other mail that is made from 42 sentences and so is easy to pass over. It has no letters, which `reread` and `hold` test.
+
+Cost: seven workers at about 60,000 plan tokens each, 34 jobs with 4 to 6 replies at about 1,000 each, and about 620,000 characters: **about 730,000 to 800,000 plan tokens** with Sonnet. The first worker goes alone, and
+if it costs more than 160,000 the run stops there. Nothing starts that could pass 950,000. No API charges. Rehearsed: careful notes get 63 of 63, notes that miss one change in five get 57, and the program's search alone gets 57.
+
 ## The question it was meant to answer
 
 Would a model save facts and list them, or keep them on its pages, where no draft can wait for them? `smallest/jobs.py` plays the twelve
