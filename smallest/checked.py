@@ -114,11 +114,12 @@ The owner's rules come""")
         return f" Days have passed since these letters were written: {', '.join(old)}. Check every day and time in them against today." if old else ""
 
     def search(self, words):
-        """The lines with these words. A word that few lines have counts for more. Of equal lines old mail comes last, and the newest mail first.
-        This doesn't count as reading a file."""
-        mail, names = re.compile("files/(old/)?(mail|sent)/"), self.names()
-        order = [n for n in names if not mail.match(n)] + sorted(filter(mail.match, names), key=lambda n: (not n.startswith("files/old/"), n.split("/")[-1]), reverse=True)
-        lines = [(n, " ".join(x.split())) for n in order for x in show(names[n]).split("\n") if x.strip()]
+        """The lines with these words. A word that few lines have counts for more. Of equal lines the owner's own come first, then mail, then old mail,
+        always the newest first, and then what the assistant wrote. This doesn't count as reading a file."""
+        names = self.names()
+        def order(n):
+            return n.startswith(("files/", "said/")), not n.startswith("files/old/"), not re.match("files/(old/)?(mail|sent)/", n), n.split("/")[-1]
+        lines = [(n, " ".join(x.split())) for n in sorted(names, key=order, reverse=True) for x in show(names[n]).split("\n") if x.strip()]
         score = dict.fromkeys(range(len(lines)), 0)
         for word in set(re.findall(r"\w+", words.lower())):
             hits = [i for i, x in enumerate(lines) if word in " ".join(x).lower()]

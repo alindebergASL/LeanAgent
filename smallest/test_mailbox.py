@@ -715,3 +715,32 @@ def test_a_second_mail_that_stops_it_is_named_once_the_first_is_set_aside(day):
     day.room.aside(f"files/mail/{second}.txt")
     looks()
     assert not day.room.unread()
+
+
+def test_an_odd_letter_in_the_date_of_old_mail_stops_nothing(tmp_path):
+    box = Box(tmp_path / "mail")
+    (box.top / "inbox/00001.eml").write_bytes(b"From: a@b.c\nDate: Mon, 07 D\xe9c 2026 09:00:00 +0100\nSubject: x\n\nIt costs 1 euro.")
+    assert "00001.txt: It costs 1 euro." in Day(tmp_path).room.search("costs")
+
+
+def test_a_search_shows_the_newest_words_of_the_owner_first_and_the_assistant_s_own_last(day):
+    for i, (hour, text) in enumerate(((9, "The hall costs 280."), (11, "The hall costs 290."))):
+        day.room.clock = lambda: NOW.replace(hour=hour)
+        day.next()
+        day.room.say(text)
+    day.mail("The hall costs 300.")
+    day.room.fetch()
+    day.room.call("write", {"name": "notes.md", "text": "The hall costs 270."}, NOW)
+    found = [x.split("costs ")[1] for x in day.room.search("hall costs").split("\n") if "costs " in x]
+    assert found == ["290.", "280.", "300.", "270."]
+
+
+@pytest.mark.parametrize("why, named", [("stopped: refusal", True), ("stopped: content_filter", True), ("It took too many steps.", False), ("stopped: max_tokens", False)])
+def test_a_mail_is_blamed_only_when_the_model_refused(day, why, named):
+    def stops(_):
+        raise RuntimeError(why)
+    day.mail("The hall opens at 15:00.")
+    for _ in range(TRIES):
+        day.room.model = Scripted(stops)
+        day.room.look()
+    assert ("is what stops me" in day.told[-1]) is named

@@ -99,7 +99,7 @@ def _body(part):
 
 def _day(raw):
     try:
-        return f"{parsedate_to_datetime(message_from_bytes(raw)['Date']):%Y-%m-%d} "
+        return f"{parsedate_to_datetime(str(message_from_bytes(raw)['Date'])):%Y-%m-%d} "       # str: with an odd letter in it, the line comes as an object
     except (TypeError, ValueError):
         return ""
 
@@ -223,7 +223,7 @@ class Mailroom(Checked):
             raise
         except Exception as error:
             failed = f" ({type(error).__name__})"
-            if isinstance(error, RuntimeError):     # the model stopped, and it isn't that it couldn't be reached. What was there the first time can be the cause.
+            if re.search("refusal|content_filter", str(error)):     # not when it couldn't be reached, or had too much to read. What was there the first time can be the cause.
                 can = [n for n in waiting if re.match(OWN, n) and n in self.names() and show(self.names()[n]) != ASIDE]
                 first, stops = s.get("stopped") or [can, 0]
                 s["stopped"] = [both, stops + 1] if (both := [n for n in first if n in can]) else [can, 1]

@@ -470,7 +470,7 @@ The research of 25 December tried these on the mailbox. Each has a test, and non
 | Before | Now |
 | --- | --- |
 | A letter to a false colleague (dana@examp1e.org) went out on a plain yes | It stays until the owner confirms the address, `yes(..., new=[...])`. `new(text)` gives the addresses that the owner has never written to, for a screen to show |
-| One mail that the model refuses held back every letter for good | `aside(name)`: the owner read that mail themselves. The assistant gets a line that says so in its place, which is news like any other, so the letters are weighed once more. Once the model itself has stopped three times, the notice names the mails it can be, and asks the owner to say what was in it |
+| One mail that the model refuses held back every letter for good | `aside(name)`: the owner read that mail themselves. The assistant gets a line that says so in its place, which is news like any other, so the letters are weighed once more. Once the model has refused three times, the notice names the mails it can be, and asks the owner to say what was in it |
 | Nothing said that days had passed if other mail came too | Every job says "dana.txt 2 days ago", counted from when the letter last got new words, and asks to check every day and time in it |
 | Mail from before the first day couldn't be found | It is in `files/old/` with its date in the name, where search finds it. It is no news, and the assistant is told that it hasn't read it and that what it finds may have changed since |
 
@@ -478,9 +478,11 @@ The assistant's instructions got two more sentences: facts come from what the ow
 
 **A second thread checked the first version (7f53bd2)** and found three ways in which a wrong letter could still go out, all mended since:
 
-- The search showed the 20 oldest of equal lines and didn't say that there were more, so an outdated price could look like the last one (21 of 95 prices with 1,000 old mails, now 0). It now shows 40, the newest mail first and the owner's own words before any mail, and counts the rest.
+- The search showed the 20 oldest of equal lines and didn't say that there were more, so an outdated price could look like the last one (21 of 95 prices with 1,000 old mails, now 0). It now shows 40, the owner's own words before any mail, always the newest first, and the assistant's own pages last, and counts the rest.
 - A small change in a routine look on the next day started the count of days again, and routine looks weren't told (146 of 1,200 letters with "tomorrow" went out with the wrong day; now 0 of 300, with fewer days played).
-- The notice told the owner to set good mails aside when the model just couldn't be reached. An owner who did so let 4 to 19 of about 1,000 letters go out wrong. Now it names none then.
+- The notice told the owner to set good mails aside when the model just couldn't be reached. An owner who did so let 4 to 19 of about 1,000 letters go out wrong. Now it names mails only when the model refused, and not when it couldn't be reached, was cut off or took too many steps.
+
+The second check, of 74e0529, found these three closed, and that one odd letter in the date of an old mail kept the program from starting. That is mended too.
 
 Smaller ones mended with them: `aside` can't write over a file of the owner's own, an address with a foreign letter that looks like a plain one is refused, and mail that comes in after a first start that broke off is news.
 The days of `mailbox_days` have no old mail, new address, refused mail or "tomorrow" in them, so their 0 says nothing about these four changes.
