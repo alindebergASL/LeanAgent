@@ -13,7 +13,7 @@ import posixpath
 import re
 from contextlib import contextmanager
 
-from .plain import INSTRUCTIONS, TOOLS, Plain, _tool, save, show
+from .plain import INSTRUCTIONS, LONG, TOOLS, Plain, _tool, save, show
 
 UNREAD = "not read as it is now"
 LOOK = ("This is new, changed or gone: {files}. Look at the list of files, read what is new, and read every letter that waits. "
@@ -126,6 +126,8 @@ The owner's rules come""")
         is_now = mark(show(there[file])) if file in there else None
         if name in ("write", "remove") and is_now and is_now != self.seen.get(file):
             return "Not done. Read this file first, as it is now, in this job."
+        if name == "write" and is_now and len(show(there[file])) > LONG:
+            return "Not done. You have seen only the first part of this file, and the rest would be lost. Write what is new in another file."
         if name == "write" and not is_now and file in self.known:
             return "Not done. The owner removed this file. Look at the list of files first."
         answer = super().call(name, given, now)
