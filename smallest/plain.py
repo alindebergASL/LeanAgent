@@ -1,6 +1,7 @@
 """Plain Claude on the same files, to compare with: four tools for files, and nothing that watches, holds or remembers."""
 import hashlib
 import json
+import os
 import posixpath
 import re
 from pathlib import Path
@@ -36,6 +37,17 @@ def show(path):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def save(path, text):
+    """All of it or nothing, also when the computer stops halfway or the text can't be written."""
+    part = path.with_name(f".{path.name}.part")
+    part.write_bytes(text.encode())
+    os.replace(part, path)
+
+
+LONG = 50_000       # characters of one file that a job is shown
+STRAY = re.compile(r"(^|/)(\.|~\$|Thumbs\.db$|desktop\.ini$)")      # files that a computer makes by itself
+
+
 class Plain:
     """`top` has files/, and desk/ for the assistant."""
     instructions, tools, theirs = INSTRUCTIONS, TOOLS, ("files", "sent")       # folders it can't write in
@@ -48,7 +60,7 @@ class Plain:
     def names(self):
         found = [("files/" + p.relative_to(self.top / "files").as_posix(), p) for p in (self.top / "files").rglob("*") if p.is_file()]
         found += [(p.relative_to(self.desk).as_posix(), p) for p in self.desk.rglob("*") if p.is_file()]
-        return dict(sorted(found))
+        return {n: p for n, p in sorted(found) if not STRAY.search(n)}
 
     def changed(self, now):
         """When each file last changed, in the made-up time: whatever is different since the last look changed now."""
@@ -56,7 +68,7 @@ class Plain:
         old = json.loads(path.read_text()) if path.exists() else {}
         new = {n: (t, old[n][1] if n in old and old[n][0] == t else f"{now:%A %d %B, %H:%M}")
                for n, p in self.names().items() for t in [show(p)]}
-        path.write_text(json.dumps(new))
+        save(path, json.dumps(new))
         return new
 
     def call(self, name, given, now):
@@ -66,18 +78,20 @@ class Plain:
                 return "\n".join(f"{n} · {when}" for n, (_, when) in self.changed(now).items())
             file = posixpath.normpath(given["name"])       # one name for one file, however it is written
             if name == "read":
-                return show(names[file]) if file in names else "There is no such file."
+                text = show(names[file]) if file in names else "There is no such file."
+                return text if len(text) <= LONG else (f"{text[:LONG]}\n\nThis is only the first {LONG:,} of {len(text):,} characters. Search finds lines in the rest. "
+                                                       "Tell the owner that you haven't read all of it.")
             path = (self.desk / file).resolve()
-            if file.split("/")[0] in self.theirs or not path.is_relative_to(self.desk.resolve()) or path == self.desk.resolve():
+            if file.split("/")[0] in self.theirs or not path.is_relative_to(self.desk.resolve()) or path == self.desk.resolve() or STRAY.search(file):
                 return "Not done. You can't change that."
             if name == "write":
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(given["text"])
+                save(path, given["text"])
                 return "Written."
             if name == "remove" and file in names:
                 path.unlink()
                 return "Removed."
-        except (KeyError, AttributeError, TypeError, OSError) as error:
+        except (KeyError, AttributeError, TypeError, OSError, UnicodeError) as error:
             return f"Not done. {type(error).__name__}: {error}"
         return "Not done. There is no such file or tool."
 
@@ -85,7 +99,7 @@ class Plain:
         self.changed(now)
         chat = model.start(f"{self.instructions}\nThey are:\n{rules}\nIt is {now:%A %d %B %Y, %H:%M}.", self.tools)
         reply = chat.say(job)
-        for _ in range(steps):
+        for self.turn in range(steps):
             if reply.stopped or not reply.calls:
                 break
             reply = chat.answer([(c.id, self.call(c.name, c.arguments, now)) for c in reply.calls])

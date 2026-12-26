@@ -32,7 +32,7 @@ from leanagent.loop import MARK
 from synthetic import bridge, clock
 
 from . import assistant as small
-from .checked import Checked as CheckedFiles, Stopped
+from .checked import Checked as CheckedFiles, Stopped, mark
 from .jobs import stands
 from .plain import Plain as Files
 
@@ -295,7 +295,10 @@ class Checked(Plain):
 
     def approve(self, name):
         try:
-            self.files.send(name, (self.files.desk / "letters" / name).read_text())
+            text = (self.files.desk / "letters" / name).read_text()
+            self.files.words[name] = [mark(text), "GO"]      # these weeks are from before the verdicts
+            self.files._keep()
+            self.files.send(name, text)
             return "goes out"
         except Stopped as error:
             return f"stopped: {error}"
