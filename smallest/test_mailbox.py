@@ -601,6 +601,19 @@ def test_a_small_change_in_a_routine_look_is_told_how_old_the_letter_is(day):
     assert all("Days have passed" not in p.read_text() for n, p in day.room.names().items() if n.startswith("said/"))        # only the owner's words are kept as theirs
 
 
+def test_a_search_says_on_which_day_a_mail_came(tmp_path):
+    """The name of a new mail is only a number. Old mail has the day in its name, and the owner's own files have none."""
+    box = Box(tmp_path / "mail")
+    old = box.arrive("Dana <dana@example.org>", "The price", "We agreed on 340 euros.", "Mon, 11 Jan 2027 09:10:00 +0100")
+    day = Day(tmp_path)
+    (tmp_path / "files/prices.md").write_text("The hall: 340 euros.\n")
+    new = day.mail("Sorry, 340 euros was for last year. On 2027-02-01 the price is 360 euros.")
+    day.room.fetch()
+    found = day.room.search("340 euros").split("\n")
+    assert f"files/mail/{new}.txt: (2027-02-01) Sorry, 340 euros was for last year. On 2027-02-01 the price is 360 euros." in found
+    assert f"files/old/mail/2027-01-11 {old}.txt: We agreed on 340 euros." in found and "files/prices.md: The hall: 340 euros." in found
+
+
 def test_mail_from_before_the_first_day_is_found_but_is_no_news(tmp_path):
     box = Box(tmp_path / "mail")
     old = box.arrive("Dana <dana@example.org>", "The price", "We agreed on 340 euros.", WHEN)

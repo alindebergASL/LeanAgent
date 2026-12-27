@@ -10,6 +10,7 @@ import fcntl
 import hashlib
 import json
 import posixpath
+from email.utils import parsedate_to_datetime
 import re
 from contextlib import contextmanager
 from datetime import date
@@ -31,12 +32,22 @@ class Stopped(Exception):
     """The letter does not go out, or the job does not begin."""
 
 
+def _day(name, text):
+    """The day of a mail, for a line that a search shows, unless the name of the file has it."""
+    found = re.search(r"^Date: (.+)$", text.partition("\n\n")[0], re.M)
+    try:
+        day = f"{parsedate_to_datetime(found[1]):%Y-%m-%d}" if found else ""
+    except (TypeError, ValueError):
+        return ""
+    return f"({day}) " if day and day not in name else ""
+
+
 class Checked(Plain):
     instructions = INSTRUCTIONS.replace("The owner's rules come", f"""said/ has what the owner told you in earlier jobs, and their rules. You can't write there.
 No letter can go out while something is marked "{UNREAD}". In every job, read that first and then read every letter that waits: only then does it count as read. Read a file before you use what a search shows of it, and before you write over it.
 In every job, when you have read the news and the letters, give a verdict on every letter that waits: GO if it can go out now as it stands, or WAIT and what for, such as news that isn't certain or something the owner has to decide. The owner sees it beside the letter. The list of files shows your last one. If your last one was WAIT, say in every job either WAIT again, with everything that is still open, or SETTLED and by what, which counts as GO.
 The owner's rules come""")
-    tools = [*TOOLS, _tool("search", "Find lines in all files by any of these words. Lines with the rarest words come first.", "words"),
+    tools = [*TOOLS, _tool("search", "Find lines in all files by any of these words. Lines with the rarest words come first. A line from a mail begins with the day of that mail.", "words"),
              _tool("verdict", "Say of one letter that waits: GO, or WAIT and what for, or, after a WAIT, SETTLED and by what. Read it first in this job. News that you read afterwards cancels it.", "name", "word")]
     theirs = (*Plain.theirs, "said")
 
@@ -115,19 +126,19 @@ The owner's rules come""")
 
     def search(self, words):
         """The lines with these words. A word that few lines have counts for more. Of equal lines the owner's own come first, then mail, then old mail,
-        always the newest first, and then what the assistant wrote. This doesn't count as reading a file."""
+        always the newest first, and then what the assistant wrote. A line of a mail begins with the day the mail came. This doesn't count as reading a file."""
         names = self.names()
         def order(n):
             return n.startswith(("files/", "said/")), not n.startswith("files/old/"), not re.match("files/(old/)?(mail|sent)/", n), n.split("/")[-1]
-        lines = [(n, " ".join(x.split())) for n in sorted(names, key=order, reverse=True) for x in show(names[n]).split("\n") if x.strip()]
+        lines = [(n, " ".join(x.split()), day) for n in sorted(names, key=order, reverse=True) for text in [show(names[n])] for day in [_day(n, text)] for x in text.split("\n") if x.strip()]
         score = dict.fromkeys(range(len(lines)), 0)
         for word in set(re.findall(r"\w+", words.lower())):
-            hits = [i for i, x in enumerate(lines) if word in " ".join(x).lower()]
+            hits = [i for i, x in enumerate(lines) if word in " ".join(x[:2]).lower()]
             for i in hits:
                 score[i] += 1 / len(hits)
         best = [i for i in sorted(score, key=lambda i: -score[i]) if score[i]]
         more = [f"{len(best) - FOUND} more lines have one of these words."] * (len(best) > FOUND)
-        return "\n".join([f"{lines[i][0]}: {lines[i][1][:300]}" for i in best[:FOUND]] + more) or "No line has any of these words."
+        return "\n".join([f"{lines[i][0]}: {lines[i][2]}{lines[i][1][:300]}" for i in best[:FOUND]] + more) or "No line has any of these words."
 
     def call(self, name, given, now):
         if name in ("read", "search", "files"):
