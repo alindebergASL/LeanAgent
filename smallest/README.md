@@ -611,7 +611,29 @@ later, the letter goes out. That was known, and now has a test.
 
 **What scripts can't show** is whether a model keeps good notes, and whether it looks further when a search shows it an old value. That needs the run below.
 
-### The real run, prepared and not run
+### The real run (run once, 27 December 2026)
+
+At 788cee0, approved by Andrew, one pass, Sonnet, 942,027 plan tokens. **By the rules below, plain files hold up on these three months.** They were written before the run.
+
+| | |
+| --- | --- |
+| With everything | 62 of 63 with the current value, none with an old one given as current |
+| With its own notes only | 60 of 63, none with an old one. The two it lacked, both small things, it said it couldn't find |
+| With the mail only | **Not run.** It would have passed the limit of 950,000. So nothing is known of what search alone can do, nor whether the notes are needed |
+| The notes at the end | one page of 12,042 characters. Of the 50 facts a program found in it, 48 name the mail and 37 the day it came. Read by hand, only the soup and the book are missing, and no old value stands there as if it held |
+| News left unread after a job | none, in 31 jobs |
+
+- The one that counts against both is Juno's engine: it gave 640 and then 95 more, and not the sum of 735.
+- **How much hangs on judgment.** Seven answers say "not settled", among them the three lift dates and four prices, and then give the current value. The key has them as agreed. The owner's rule says that nothing is agreed unless
+  she agreed, and no mail of hers says so, so the assistant is right and the key was careless. Counted as wrong they would make 7 of 63, and the rules would say that plain files don't hold up.
+- With everything, the two small things came from a search. That is all this run shows of what the mails add to the notes.
+- **The page grows by about 770 characters a week**, much of it gloves, honey and tarpaulins, and nothing is taken out. At that rate it passes 20,000 in about ten more weeks.
+- **It was too easy to tell one design from another.** Nearly everything was right, and the other mail is easy to pass over. One worker played about three weeks, so it could remember within them, and from its fourth job
+  it asked for files before it had listed them. No letter was written in the three months.
+- After the run the program was told not to mind capitals, since it had marked "Epoxy" and "Five" as wrong. Every answer was read by the builder only.
+- Two workers ran an empty command of their own, and one left two files that nobody used. Records: `/mnt/project-files/three-months/run-1/`, with every file in `run-1-all-files.tar.gz`.
+
+What was planned:
 
 The assistant looks at the mail twice a week and whenever Edda says something: 31 jobs and about 350 mails, by four workers one after the other, so each new one has only the files. Then it gets 63 questions,
 of which 3 ask about something that was never settled. They are answered three times, each time by a new worker: with everything, with its notes only, and with the mail only. So a wrong answer can be put

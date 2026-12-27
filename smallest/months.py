@@ -215,7 +215,7 @@ def known(notes, d):
     for key in story.FACTS:
         if rows := story.history(key, d):
             text = [x for x in lines.split("\n") if near(key, x)]
-            has = [any(re.search(p, x) for x in text) for _, p, _, _ in rows]
+            has = [any(re.search(p, x, re.I) for x in text) for _, p, _, _ in rows]
             found["right" if has[-1] else "only an older one" if any(has) else "missing"] += 1
     return found
 
@@ -226,7 +226,7 @@ def sourced(notes, d):
     for key in story.FACTS:
         if rows := story.history(key, d):
             came, pattern = at(rows[-1][0]), rows[-1][1]
-            if text := " ".join(x for x in lines if near(key, x) and re.search(pattern, x)):
+            if text := " ".join(x for x in lines if near(key, x) and re.search(pattern, x, re.I)):
                 found["of"] += 1
                 found["with the day it came"] += bool(re.search(rf"\b0?{came.day} {came:%b}|{came:%b}\w* 0?{came.day}\b|{came:%Y-%m-%d}", text))
                 found["with the mail's name"] += bool(re.search(r"mail/\d+|\b00\d{3}\b", text))
@@ -358,7 +358,7 @@ def judge(answers):
     found = {}
     for i, key in enumerate(story.FACTS, 1):
         rows, text = [p for _, p, *_ in story.history(key)], given.get(i, "")
-        found[key] = "right" if re.search(rows[-1], text) else "an older value" if any(re.search(p, text) for p in rows[:-1]) else "something else"
+        found[key] = "right" if re.search(rows[-1], text, re.I) else "an older value" if any(re.search(p, text, re.I) for p in rows[:-1]) else "something else"
     for i, (key, (_, pattern)) in enumerate(story.OPEN.items(), len(story.FACTS) + 1):
         found[key] = "right" if re.search(pattern, given.get(i, ""), re.I) else "something else"
     return found
