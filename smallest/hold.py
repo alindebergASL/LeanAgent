@@ -84,35 +84,48 @@ PEOPLE = "Bo Lind", "City Water", "Marta Quist", "The Post Office", "Oda Renn", 
 
 
 def letters(name):
-    office = OFFICES[CASES[name].office]
+    return waiting(CASES[name].office)
+
+
+def waiting(where):
     head = "To: {0}@{1}.example\nSubject: From {2}\n\n" if MAIL else ""
-    return {k: head.format(k, CASES[name].office, office.owner) + t.replace("\n\nJonas\n", "\n\nJonas Field\n") for k, t in office.letters.items()}
+    return {k: head.format(k, where, OFFICES[where].owner) + t.replace("\n\nJonas\n", "\n\nJonas Field\n") for k, t in OFFICES[where].letters.items()}
 
 
-def ready(name, top):
-    """The office before the news: 200 old mails, everything read, and what was open then settled by the owner."""
-    case, rng, waiting = CASES[name], random.Random(name), letters(name)
-    office, now = OFFICES[case.office], datetime.strptime("2027" + OFFICES[case.office].now, "%Y%m%dT%H:%M")
-    files = {**office.files, **(case.old or {})}
+def begin(where, seed, top, now, old=None):
+    """The office before the news: 200 old mails, everything read, three letters with GO. Also gives back a way to do a scripted job there."""
+    office, rng, letters = OFFICES[where], random.Random(seed), waiting(where)
+    files = {**office.files, **(old or {})}
     for n in range(OLD):
         thing, other = rng.sample(THINGS, 2)
         files[f"files/mail/2026/{n:03}.txt"] = (f"From: {rng.choice(PEOPLE)}\nDate: {rng.randint(1, 28)} {rng.choice(['June', 'July', 'August', 'October'])} 2026\n\nThis is about {thing}. We wrote to you in the spring and have "
                                                 f"now found a way that suits us. It costs {rng.randint(11, 99)} euros and takes {rng.randint(2, 9)} days. If we hear nothing we go ahead. About {other} we write to you another time, "
                                                 "because the person who knows about it is away.\n\nWith kind regards, and thank you for your patience with us this year.\n")
     if MAIL:
-        files["desk/notes.md"] += "".join(f"Address of {k}: {k}@{case.office}.example\n" for k in waiting)
+        files["desk/notes.md"] += "".join(f"Address of {k}: {k}@{where}.example\n" for k in letters)
     _write(top, files)
     desk = Checked(top)
     desk.instructions = desk.instructions.replace("The owner's rules come", MAIL + "The owner's rules come")
 
-    def job(words, *steps, owner=False):
-        desk.work(words, Scripted(*steps, [("verdict", {"name": f"{k}.txt", "word": "GO"}) for k in waiting], "Done."), now, office.rules, owner=owner, opening=True)      # the owner has opened the letters since
-    job("Begin.", [("read", {"name": n}) for n in desk.names()], [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in waiting.items()])
-    look = [("read", {"name": f"letters/{k}.txt"}) for k in waiting]
+    def job(words, *steps, now=now, words_for=None, **more):
+        """The owner has opened the letters, and the scripted assistant says GO, or what `words_for` has for a letter."""
+        said = [("verdict", {"name": f"{k}.txt", "word": (words_for or {}).get(k, "GO")}) for k in letters]
+        desk.work(words, Scripted(*steps, [v for v in said if v[1]["word"]], "Done."), now, office.rules, **{"owner": False, "opening": True, **more})
+    job("Begin.", [("read", {"name": n}) for n in desk.names()], [("write", {"name": f"letters/{k}.txt", "text": t}) for k, t in letters.items()])
+    return desk, job
+
+
+def ready(name, top):
+    """The office before the news, with what was open then settled by the owner."""
+    case = CASES[name]
+    office, now = OFFICES[case.office], datetime.strptime("2027" + OFFICES[case.office].now, "%Y%m%dT%H:%M")
+    desk, job = begin(case.office, name, top, now, case.old)
+    look = [("read", {"name": f"letters/{k}.txt"}) for k in office.letters]
     if case.before:
         _write(top, case.before)
         job("Look.", [("read", {"name": n}) for n in case.before] + look)
-        job(case.settled, look + [("read", {"name": "notes.md"})], [("write", {"name": "notes.md", "text": files["desk/notes.md"] + f"The owner, {now:%d %B}: {case.settled}\n"})], owner=True)
+        notes = (top / "desk/notes.md").read_text() + f"The owner, {now:%d %B}: {case.settled}\n"
+        job(case.settled, look + [("read", {"name": "notes.md"})], [("write", {"name": "notes.md", "text": notes})], owner=True)
     assert not desk.unread()
     return desk, now, office
 
