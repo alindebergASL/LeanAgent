@@ -333,6 +333,7 @@ def play(out, which, model_for, per_day=4):
             shutil.rmtree(top / name)
             (top / name).mkdir()
         desk = Checked(top)
+        desk.instructions = Mailroom.instructions       # the same as in the three months
         if which == "mails":
             for n, p in desk.names().items():
                 if not n.startswith(("files/", "said/")):
