@@ -81,9 +81,12 @@
     const go = x.word === 'GO', reason = x.word.replace(/^WAIT\W*/, '');
     const facts = x.grounds.map(g => ({...g, for: g.for.filter(f => !f.includes('@'))})).filter(g => g.for.length);
     const address = x.missing.filter(f => f.includes('@')), without = x.missing.filter(f => !f.includes('@'));
-    const yes = text => button(text, () => act('yes', {name: x.name, text: x.text, word: x.word}, x.name), true);
+    const strange = x.new.join(' and ');
+    // Somebody the owner never wrote to gets a letter only after a tap that names the address.
+    const yes = (text, seen) => button(text, () => strange && !seen ? (sure = `new ${x.name}`, render()) : act('yes', {name: x.name, text: x.text, word: x.word, new: x.new}, x.name), true);
     return h('article', {id: `letter-${x.name}`},
       h('header', {}, h('b', {textContent: x.subject}), h('span', {className: 'dim small', textContent: `To ${x.to}${x.cc ? `, ${x.cc}` : ''}`}),
+        strange && h('p', {className: 'late small', textContent: `You have never written to ${strange}.`}),
         address.length > 0 && h('p', {className: 'late small', textContent: `No mail or file of yours has the address ${address.join(', ')}.`})),
       h('p', {className: 'verdict' + (go ? '' : ' wait'), textContent: go ? 'The assistant says it can go' : x.fresh ? `Wait: ${reason[0].toUpperCase()}${reason.slice(1)}` : 'The assistant hasn’t weighed this letter as it is now. It does so when you say yes.'}),
       x.yours && h('p', {className: 'small', style: 'margin-top:12px'}, 'You wrote in this one, so the assistant leaves it as it is. ', h('button', {type: 'button', className: 'link', textContent: 'Let it change this letter again', onclick: () => act('back', {name: x.name, text: x.text}, x.name)})),
@@ -94,7 +97,8 @@
         without.length > 0 && h('p', {className: 'late', textContent: `Not found in your mails or files: ${without.join(', ')}`}),
         x.since.length > 0 && h('p', {className: 'small dim', textContent: `Came in since it was written: ${x.since.map(s => `“${s.subject}” from ${s.who}`).join('; ')}`})),
       h('div', {className: 'foot'}, trouble[x.name] && h('p', {className: 'error', style: 'margin:0 0 12px', textContent: trouble[x.name].includes(x.word) ? 'Not sent, because of what came in. See above.' : trouble[x.name]}),
-        h('div', {className: 'row'}, sure === x.name ? [yes('Send it all the same'), button('Not now', () => { sure = ''; render(); })] : sure === `no ${x.name}` ? [button('Throw it away', () => act('no', {name: x.name}, x.name)), button('Keep it', () => { sure = ''; render(); })] : [
+        sure === `new ${x.name}` && h('p', {className: 'error', style: 'margin:0 0 12px', textContent: `You have never written to ${strange}. Look at the address. Is it right?`}),
+        h('div', {className: 'row'}, sure === `new ${x.name}` ? [yes(`Yes, send it to ${strange}`, true), button('Not now', () => { sure = ''; render(); })] : sure === x.name ? [yes('Send it all the same'), button('Not now', () => { sure = ''; render(); })] : sure === `no ${x.name}` ? [button('Throw it away', () => act('no', {name: x.name}, x.name)), button('Keep it', () => { sure = ''; render(); })] : [
           go || !x.fresh ? yes('Yes, send it') : button('Send it anyway', () => { sure = x.name; render(); }),
           button('Edit', () => { editing = {name: x.name, old: x.text, to: x.to, subject: x.subject, body: x.body}; trouble = {}; render(); $('letter-edit').scrollIntoView(); }),
           button('No', () => { sure = `no ${x.name}`; render(); })])));

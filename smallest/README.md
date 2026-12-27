@@ -534,7 +534,13 @@ The assistant is told to say so and to write a second letter, for which the owne
 
 ## A screen of what is due (26 December 2026, scripted only)
 
-`screen.py` (182 non-blank lines) and `grounds.py` (91) on top of `mailbox.py`, and a page for a phone in `phone/`. `python -m smallest.screen_demo` plays three made-up days.
+**Joined on 27 December 2026** with the four holes closed above (new addresses, refused mail, days passed, old mail) and with the fix for long notes below, so this is one version: the check, the mailbox, the screen. Still scripted only.
+- The screen now names every address in a letter that the owner has never written to, in red under the subject. Their yes for such a letter takes a second tap, on a button that spells the address out, and only the addresses that were shown are passed on as confirmed. If they change the address, it is looked up again.
+- In the made-up days Tobias has written to Ilse, Petra and Milo before the first day, and never to Jon. So the first letter to Jon asks, and the second doesn't.
+- A fault of the made-up days, found on the way: once the owner sent a letter, the mails after it got other numbers than the script expected, so the list never closed and the permit never moved. The script now asks the mailbox for the numbers.
+- Not on the screen yet: setting a refused mail aside and telling the assistant what was in it (`aside` and `say`). The notice names the mail, but the owner can't act on it from the phone.
+
+`screen.py` (188 non-blank lines) and `grounds.py` (91) on top of `mailbox.py`, and a page for a phone in `phone/`. `python -m smallest.screen_demo` plays three made-up days.
 The check and the sending are unchanged. No real model has used it.
 
 - **What is due comes first.** While it reads, the assistant writes one small file in `due/` for each promise: by when, who, what, and the sentence word for word. The program refuses one whose sentence isn't in the mail it names.

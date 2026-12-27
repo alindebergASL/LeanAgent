@@ -11,7 +11,8 @@ from .grounds import grounds
 from .screen import OWNERS
 from .screen_demo import STEPS, Day, due
 
-LIST = due("2027-01-29", "Ilse", "Sends the list", 1, "I'll send you the list of the food stalls by Friday.")
+NEW, OLD = ["jon@halden.example.org"], {"00001", "00002", "00003"}
+LIST = due("2027-01-29", "Ilse", "Sends the list", 4, "I'll send you the list of the food stalls by Friday.")
 
 
 @pytest.fixture
@@ -48,9 +49,9 @@ def test_the_list_is_sorted_and_says_what_is_late_without_a_model(day):
 
 
 @pytest.mark.parametrize("text, why", [
-    (LIST.replace("by Friday", "by Monday"), "isn't in"), (LIST.replace("00001", "00099"), "no mail"), (LIST.replace("files/mail/00001.txt", "due/tents.txt"), "no mail"),
+    (LIST.replace("by Friday", "by Monday"), "isn't in"), (LIST.replace("00004", "00099"), "no mail"), (LIST.replace("files/mail/00004.txt", "due/tents.txt"), "no mail"),
     (LIST.replace("2027-01-29", "Friday"), "Write the day"), ("Ilse sends the list on Friday.", "needs the lines"), (LIST.replace("I'll send you the list of the food stalls by Friday.", "you"), "isn't in"),
-    (LIST + "Closed: files/mail/00002.txt\n\"the list is here\"\n", "isn't in"), (LIST + "Closed: files/mail/00002.txt\n", "isn't in"), (LIST + "Closed: You\n", "no mail")])
+    (LIST + "Closed: files/mail/00005.txt\n\"the list is here\"\n", "isn't in"), (LIST + "Closed: files/mail/00005.txt\n", "isn't in"), (LIST + "Closed: You\n", "no mail")])
 def test_a_line_whose_sentence_is_not_there_is_refused(day, text, why):
     before = texts(day, "due/")
     answer, = tries(day, ("write", {"name": "due/stall-list.txt", "text": text}))
@@ -93,6 +94,18 @@ def test_a_day_that_moved_says_what_it_was(day):
     assert (row["by"], row["was"]) == ("2027-02-05", "3 February")
 
 
+def test_the_story_goes_on_when_the_owner_sends_letters(day):
+    """Each letter that goes takes a number in the mailbox, so the mails after it get other numbers than in a play without it."""
+    for letter in day.desk.view()["letters"]:
+        if letter["word"] == "GO":
+            day.desk.yes(letter["name"], letter["text"], letter["word"], letter["new"])
+    notices = [day.next()["notice"] for _ in STEPS[1:]]
+    assert ["north gate" in notices[0], "Ilse's list" in notices[1], "permit" in notices[3]] == [True] * 3
+    page = day.desk.view()
+    assert [r["name"] for r in page["closed"]] == ["due/stall-list.txt"] and {r["name"]: r["by"] for r in page["due"]}["due/permit.txt"] == "2027-02-05"
+    assert {x["name"]: x["new"] for x in page["letters"]}["jon-2.txt"] == []       # they have written to Jon by now
+
+
 # The owner's words
 
 def test_the_assistant_cant_change_a_letter_the_owner_wrote_in(day):
@@ -102,9 +115,37 @@ def test_the_assistant_cant_change_a_letter_the_owner_wrote_in(day):
     day.next()
     assert texts(day)["jon.txt"] == mine and day.desk.word("jon.txt")[:4] == "WAIT"
     with pytest.raises(Stopped, match="north gate"):
-        day.desk.yes("jon.txt", mine)
-    day.desk.yes("jon.txt", mine, day.desk.word("jon.txt"))
+        day.desk.yes("jon.txt", mine, new=NEW)
+    day.desk.yes("jon.txt", mine, day.desk.word("jon.txt"), NEW)
     assert "bring cake" in day.box.all("sent").popitem()[1].decode()
+
+
+def test_an_address_they_never_wrote_to_is_shown_and_needs_their_word(day):
+    """Tobias has written to Ilse, Milo and Petra before, and never to Jon."""
+    page = {x["name"]: x for x in day.desk.view()["letters"]}
+    assert {n: x["new"] for n, x in page.items()} == {"jon.txt": NEW, "milo.txt": [], "ilse.txt": []}
+    jon, ilse = page["jon.txt"], page["ilse.txt"]
+    assert "error" in day.do("yes", {"name": "jon.txt", "text": jon["text"], "word": jon["word"]}) and not day.box.all("sent").keys() - OLD
+    assert "ok" in day.do("yes", {"name": "ilse.txt", "text": ilse["text"], "word": ilse["word"], "new": []})
+    assert "ok" in day.do("yes", {"name": "jon.txt", "text": jon["text"], "word": jon["word"], "new": jon["new"]})
+    assert len(day.box.all("sent").keys() - OLD) == 2
+
+
+def test_an_address_they_change_is_looked_up_again(day):
+    page = {x["name"]: x for x in day.desk.view()["letters"]}["ilse.txt"]
+    day.desk.edit("ilse.txt", page["text"], "ilse@stals.example.org", page["subject"], page["body"])
+    page = {x["name"]: x for x in day.desk.view()["letters"]}["ilse.txt"]
+    assert page["new"] == ["ilse@stals.example.org"]
+    with pytest.raises(Stopped, match="never written to ilse@stals"):
+        day.desk.yes("ilse.txt", page["text"], page["word"], NEW)
+
+
+def test_an_address_line_that_cant_be_read_doesnt_close_the_screen(day):
+    path = day.desk.desk / "letters/jon.txt"
+    path.write_text(path.read_text().replace("To: jon@halden.example.org", "To: jon@halden.example.org, :"))
+    page = {x["name"]: x for x in day.desk.view()["letters"]}["jon.txt"]
+    assert page["new"] == ["jon@halden.example.org, :"]
+    assert "error" in day.do("yes", {"name": "jon.txt", "text": page["text"], "word": page["word"], "new": page["new"]}) and not day.box.all("sent").keys() - OLD
 
 
 def test_the_same_if_they_wrote_in_the_file_itself(day):
@@ -137,7 +178,7 @@ def test_an_edit_of_a_letter_that_changed_meanwhile_is_refused_and_one_in_a_job_
 def test_an_edit_keeps_what_the_letter_answers_and_cant_add_a_line_to_its_head(day):
     old = texts(day)["jon.txt"]
     day.desk.edit("jon.txt", old, "jon@halden.example.org", "Van\nCc: all@example.org", "From 13:00.")
-    assert texts(day)["jon.txt"] == "To: jon@halden.example.org\nSubject: Van Cc: all@example.org\nAnswers: files/mail/00004.txt\n\nFrom 13:00."
+    assert texts(day)["jon.txt"] == "To: jon@halden.example.org\nSubject: Van Cc: all@example.org\nAnswers: files/mail/00007.txt\n\nFrom 13:00."
     with pytest.raises(Stopped, match="mail address"):
         day.desk.edit("jon.txt", texts(day)["jon.txt"], "Jon", "Van", "From 13:00.")
 
@@ -159,11 +200,12 @@ def test_whatever_the_owner_does_their_words_stay_and_only_what_they_saw_goes(tm
             assert "ok" in day.do("edit", {"name": letter["name"], "old": letter["text"], "to": letter["to"], "subject": letter["subject"], "body": f"{letter['body']} Edit {step}, 13:00."})
             theirs[letter["name"]] = texts(day)[letter["name"]]
         elif letter:
-            answer = day.do(does, {"name": letter["name"], **({} if does == "no" else {"text": letter["text"]}), **({"word": letter["word"]} if does == "yes" else {})})
+            answer = day.do(does, {"name": letter["name"], **({} if does == "no" else {"text": letter["text"]}), **({"word": letter["word"], "new": (confirmed := letter["new"] if rng.random() < .7 else [])} if does == "yes" else {})})
+            assert does != "yes" or "ok" not in answer or confirmed == letter["new"]
             if "ok" in answer:
                 theirs.pop(letter["name"], None)
                 said_yes += [letter["text"].partition("\n\n")[2].strip()] * (does == "yes")
-    went = [message_from_bytes(raw, policy=policy.default).get_content().strip() for raw in day.box.all("sent").values()]
+    went = [message_from_bytes(raw, policy=policy.default).get_content().strip() for number, raw in day.box.all("sent").items() if number not in OLD]
     assert went == said_yes
     assert {r["name"] for r in day.desk.view()["due"] + day.desk.view()["closed"]} == set(day.desk.names()) & {f"due/{n}.txt" for n in ("stall-list", "van", "insurance", "permit", "tents")}
 

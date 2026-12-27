@@ -159,8 +159,15 @@ class Desk(Mailroom):
         since = [{"file": n, "who": source(n, x)[0], "subject": self._head(x, "Subject")} for n, x in theirs.items() if n.startswith("files/mail/") and n > last]
         lines = text.partition("\n\n")[2].strip().split("\n")
         return {"name": name, "text": text, "to": self._head(text, "To"), "cc": self._head(text, "Cc"), "subject": self._head(text, "Subject"), "body": "\n".join(lines),
-                "word": self.word(name) or NONE, "fresh": bool(self.word(name)), "yours": self.owners(file), "grounds": found, "missing": missing,
+                "word": self.word(name) or NONE, "fresh": bool(self.word(name)), "new": self._strange(text), "yours": self.owners(file), "grounds": found, "missing": missing,
                 "since": since if last else [], "changed": [x for x in lines if x.strip() and before and x not in before.split("\n") and not self.owners(file)]}
+
+    def _strange(self, text):
+        """The addresses the owner has never written to. A line that can't be read as addresses is shown as it stands, so that the screen still opens. No yes sends it."""
+        try:
+            return self.new(text)
+        except Exception:
+            return [self._head(text, "To") or "an address that can't be read"]
 
     def _sent(self, name, text):
         return {"name": name, "to": self._head(text, "To"), "subject": self._head(text, "Subject")}

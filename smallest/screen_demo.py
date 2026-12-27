@@ -10,6 +10,7 @@ import sys
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 
 from tests.scripted import Scripted
@@ -31,6 +32,10 @@ MAILS = [("0127T16:20", ILSE, "Food stalls", "Hello Tobias,\n\nnice to hear from
          ("0201T10:20", BRAM, "North gate", "Hello,\n\na ship unloads at the north gate on Friday 26 February. For the fair nobody can come in there before 15:00.\n\nBram"),
          ("0201T13:05", ILSE, "The list", "Hello Tobias,\n\nhere is the list of the food stalls. Sorry that it's late! Nine stalls, and two of them need power.\n\nIlse"),
          ("0203T09:15", PETRA, "Your permit", "Dear Mr Renn,\n\nmy colleague who signs is ill, so the permit for the Harbour Fair will only be ready on Friday 5 February.\n\nPetra Lindqvist")]
+# What Tobias sent before the first day. So he has written to these three, and never to Jon.
+EARLIER = [("0120T09:10", ILSE, "Food stalls", "Hello Ilse,\n\nwe hold the Harbour Fair again this year. Could you send me the list of the food stalls when you have it?\n\nTobias"),
+           ("0121T14:30", PETRA, "Permit for the Harbour Fair", "Dear Ms Lindqvist,\n\nI would like to ask for the permit for this year's Harbour Fair. What do you need from me?\n\nTobias Renn"),
+           ("0122T10:00", MILO, "Tents", "Hi Milo,\n\nwhat would the tents cost us this year?\n\nTobias")]
 STEPS = [("0201T08:30", "Monday 08:30"), ("0201T10:30", "Monday 10:30, a mail about the north gate"), ("0201T13:15", "Monday 13:15, Ilse writes"),
          ("0202T13:00", "Tuesday 13:00, no mail at all"), ("0203T09:30", "Wednesday 09:30, the permit")]
 
@@ -56,6 +61,10 @@ class Player:
     def __init__(self, day):
         self.day = day
 
+    def mail(self, nth):
+        """The number that the mailbox gave the nth mail of the story. It depends on what the owner sent meanwhile."""
+        return int(self.day.numbers[nth - 1])
+
     def start(self, system, tools):
         def read(got):
             rows = got[0].split("\n")
@@ -64,23 +73,23 @@ class Player:
         return Scripted([("files", {})], read, lambda _: self.writes() or [("files", {})], lambda _: self.verdicts() or self.words(), lambda _: self.words()).start(system, tools)
 
     def writes(self):
-        desk, there = self.day.desk, self.day.count
+        desk, there, mail = self.day.desk, self.day.count, self.mail
         sent = {str(self.day.sent(n)) for n in desk.names() if n.startswith("sent/")}
-        want = {"due/stall-list.txt": due("2027-01-29", "Ilse Marchetti", "Sends the list of the food stalls", 1, "I'll send you the list of the food stalls by Friday.",
-                                          *((7, "here is the list of the food stalls.") if there > 6 else ())),
-                "due/permit.txt": due("2027-02-05", "Petra Lindqvist", "Gives you the permit", 8, "my colleague who signs is ill, so the permit for the Harbour Fair will only be ready on Friday 5 February.")
-                if there > 7 else due("2027-02-03", "Petra Lindqvist", "Gives you the permit", 2, "the permit for the Harbour Fair will be ready on Wednesday 3 February."),
-                "due/insurance.txt": due("2027-02-02 12:00", "me", "Send Petra Lindqvist the insurance paper", 2, "Before that we need your insurance paper, by Tuesday 2 February, 12:00 at the latest."),
-                "due/tents.txt": due("2027-02-04", "me", "Say yes or no to the tents", 3, "we can do the 3 tents for 1,980 euros, if you say yes by Thursday 4 February."),
-                "due/van.txt": due("2027-02-01", "me", "Tell Jon Falk when his van can come in", 4, "I plan the tours today, so please write to me today.")}
+        want = {"due/stall-list.txt": due("2027-01-29", "Ilse Marchetti", "Sends the list of the food stalls", mail(1), "I'll send you the list of the food stalls by Friday.",
+                                          *((mail(7), "here is the list of the food stalls.") if there > 6 else ())),
+                "due/permit.txt": due("2027-02-05", "Petra Lindqvist", "Gives you the permit", mail(8), "my colleague who signs is ill, so the permit for the Harbour Fair will only be ready on Friday 5 February.")
+                if there > 7 else due("2027-02-03", "Petra Lindqvist", "Gives you the permit", mail(2), "the permit for the Harbour Fair will be ready on Wednesday 3 February."),
+                "due/insurance.txt": due("2027-02-02 12:00", "me", "Send Petra Lindqvist the insurance paper", mail(2), "Before that we need your insurance paper, by Tuesday 2 February, 12:00 at the latest."),
+                "due/tents.txt": due("2027-02-04", "me", "Say yes or no to the tents", mail(3), "we can do the 3 tents for 1,980 euros, if you say yes by Thursday 4 February."),
+                "due/van.txt": due("2027-02-01", "me", "Tell Jon Falk when his van can come in", mail(4), "I plan the tours today, so please write to me today.")}
         if "jon.txt" not in sent:
-            want["letters/jon.txt"] = letter("jon@halden.example.org", 4, "Re: When can we come in?", JONS.format("15:00" if there > 5 else "13:00", ""))
+            want["letters/jon.txt"] = letter("jon@halden.example.org", mail(4), "Re: When can we come in?", JONS.format("15:00" if there > 5 else "13:00", ""))
         elif there > 5 and "13:00" in self.day.sent_text("jon.txt") and "jon-2.txt" not in sent:
-            want["letters/jon-2.txt"] = letter("jon@halden.example.org", 4, "Re: When can we come in?", JONS.format("15:00", " I wrote 13:00 this morning, but a ship unloads there until then."))
+            want["letters/jon-2.txt"] = letter("jon@halden.example.org", mail(4), "Re: When can we come in?", JONS.format("15:00", " I wrote 13:00 this morning, but a ship unloads there until then."))
         if "milo.txt" not in sent:
-            want["letters/milo.txt"] = letter("milo@brightwater.example.org", 3, "Re: Tents", "Milo,\n\nyes, we take the 3 tents for 1,980 euros.")
+            want["letters/milo.txt"] = letter("milo@brightwater.example.org", mail(3), "Re: Tents", "Milo,\n\nyes, we take the 3 tents for 1,980 euros.")
         if there < 7 and "ilse.txt" not in sent:
-            want["letters/ilse.txt"] = letter("ilse@stalls.example.org", 1, "Re: Food stalls", "Ilse,\n\nyou wanted to send me the list of the food stalls by Friday. Can you send it by Wednesday 3 February?")
+            want["letters/ilse.txt"] = letter("ilse@stalls.example.org", mail(1), "Re: Food stalls", "Ilse,\n\nyou wanted to send me the list of the food stalls by Friday. Can you send it by Wednesday 3 February?")
         now = {n: p.read_text() for n, p in desk.names().items()}
         refused = {n[7:] for n in now if n.startswith("sent/refused")}
         does = [("write", {"name": n, "text": t}) for n, t in want.items() if now.get(n) != t and not any(x.endswith(n[8:]) for x in refused if n.startswith("letters/"))]
@@ -104,7 +113,7 @@ class Player:
     def words(self):
         say = {6: "The north gate is closed until 15:00 on Friday 26 February. Your plan still says 13:00.", 7: "Ilse's list came: nine stalls, two need power.",
                8: "The permit comes only on Friday 5 February."}
-        return "\n".join(x for n, x in say.items() if f"files/mail/{n:05}.txt" in self.news) or QUIET
+        return "\n".join(x for n, x in say.items() if n <= self.day.count and f"files/mail/{self.mail(n):05}.txt" in self.news) or QUIET
 
 
 class Day:
@@ -112,11 +121,16 @@ class Day:
     actions = {"view", "start", "yes", "no", "edit", "back", "done", "reopen", "file", "next", "steps"}
 
     def __init__(self, top):
-        top, self.step, self.count, self.time, self.notice = Path(top), -1, 0, at("0127T09:00"), ""
+        top, self.step, self.count, self.time, self.notice, self.numbers = Path(top), -1, 0, at("0127T09:00"), "", []
         (top / "files").mkdir(parents=True)
         for name, text in FILES.items():
             (top / "files" / name).write_text(text)
         self.box = Box(top / "mail")
+        for when, to, subject, text in EARLIER:
+            m = EmailMessage()
+            m["To"], m["Subject"], m["Message-ID"] = to, subject, f"<{when}@example.com>"
+            m.set_content(text)
+            self.box.deliver(m, f"{at(when):%a, %d %b %Y %H:%M:%S %z}")
         self.desk = Desk(top, self.box, Player(self), "Sign letters with Tobias.", lambda: self.time, lambda text: setattr(self, "notice", text))
         self.next()
 
@@ -127,7 +141,7 @@ class Day:
             for when, sender, subject, text in MAILS[self.count:]:
                 if when <= until:
                     self.time = at(when)
-                    self.box.arrive(sender, subject, text, f"{self.time:%a, %d %b %Y %H:%M:%S %z}")
+                    self.numbers.append(self.box.arrive(sender, subject, text, f"{self.time:%a, %d %b %Y %H:%M:%S %z}"))
                     self.count += 1
             self.time = at(until)
             self.desk.look()
