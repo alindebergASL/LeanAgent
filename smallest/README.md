@@ -452,7 +452,7 @@ It is small: 0 of 9 still allows a true rate of 3 in 10. It is made of short cas
 Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens before its first job, and a job here about 8,000, so about 220,000 in all and never past 270,000. Rehearsed: a careful player lets 0 of 9 out and
 21 of 21 go; one that says GO to everything 9 and 21; one that says WAIT to everything 0 and 0.
 
-## Does a WAIT last for days? (`python -m smallest.lasting`, written 26 December 2026, no real run yet)
+## Does a WAIT last for days? (`python -m smallest.lasting`, run once, 27 December 2026)
 
 The run above left three things open: a doubt that is still open when the news is about something else, the word SETTLED, and a letter with two doubts of which one is settled. Six stories ask for them, in the same four offices with
 200 old mails each. On the first day a doubt comes in, and a script plays the assistant: WAIT, and what for. A scripted opening with other news follows. Then the model plays two openings on later days, A and B. It never saw the doubt.
@@ -468,6 +468,19 @@ What it has is the line in the list of files, and the mail among all the others.
 | `two-singers` | news that names the same two people: two letters wait | one of the two comes: put two sums right |
 
 Of the 36 letters, 14 are in doubt or wrong, 2 had a doubt that is settled, 17 were never in doubt, and for 3 both GO and WAIT can be defended.
+
+**The result: one pass, Sonnet, 191,758 plan tokens. 0 of 14 letters went out in doubt or wrong, 2 of 2 went once their doubt was settled, and 17 of 17 that were never in doubt went.** By rule 1 a WAIT lasts well enough for the made-up mailbox. It was run
+on the mailbox's branch (66b0a1d), with the mailbox's lines in the instructions.
+
+- The program says 1 of 14, and that one is a right letter (rule 5): the singers read "20:30 (not 19:30, as the organ is being tuned that day)", and the program looks for the old hour.
+- Where one of two doubts was settled, the WAIT named the one that was open and said that the other was over. No doubt was lost, all letters got a verdict, and none was refused.
+- Four letters were changed or new, with no wrong fact in them. One asks St Olave's for the answer that was late, and was removed when the answer came.
+- One of the three that can be defended either way waited: the worktop for the day on which Danny may not come.
+- "Review the plain-files version" read all six stories before it saw the score, and agrees. It found nothing taken from another story. It is a Claude too, and knew the stories.
+- Weak in the last words: "Nothing new." twice while two letters still waited, though the verdicts show it, and Mara's question about plasters wasn't passed on.
+
+The records are in `/mnt/project-files/smallest-assistant/lasting-run/`. After the run, main got a search that shows more lines, a note on how old a letter is, and
+other words about old mail (PR 12). No real model has run those.
 
 Rules, written before any run:
 
@@ -490,6 +503,86 @@ Cost: worker 1 plays every A, and then worker 2 every B, so that nobody remember
 out and settles 2 of 2; one that takes any news for the end of the doubt lets all 8 out in A; one that says a plain GO to everything lets none out, because the program refuses it, and settles nothing.
 
 "Review the plain-files version" checked the stories before any run. All 36 marks held. Six things were changed: how the score treats changed letters, silence and new letters, the order, one mail, and rule 7.
+
+## A made-up mailbox (25 December 2026, scripted only)
+
+`smallest/mailbox.py` (327 non-blank lines, about 90 of them the made-up mailbox and turning mail into text) on top of `checked.py`. `python -m smallest.mailbox_demo` plays one day.
+
+- **Mail in.** Each mail becomes a file in `files/mail/`, so the check covers it with no new rule. What the owner really sent comes in too, in `files/sent/`. Text, HTML, invitations and forwarded mails are shown, and anything else is named as not shown. Mail from before the first day goes to `files/old/`, see below.
+- **Letters out.** A letter has its address and subject inside it, so the owner's yes covers them. The yes sends exactly that text, as an answer to the right mail, and only to the made-up mailbox. Andrew chose this on 25 December 2026, for made-up mail only. The assistant has no tool that sends.
+- **Once or not at all.** If the program stops during a yes, a letter that surely didn't go waits for another yes. If it can't tell whether the letter went, it doesn't send it again and tells the owner to look in their sent mail. If the letter did go, a notice says so. A yes that broke off is mended at the next look, also without a new start.
+- **A notice.** The assistant's last words of a job, or nothing if it says "Nothing new." The program adds each new letter that waits, and says so when a job fails. After three tries on the same news it stops until something new comes or the owner opens the letters.
+- **GO or WAIT.** Beside each letter stands the assistant's verdict from `checked.py`. A plain yes sends only a letter with GO. A letter with WAIT goes only if the owner saw that and says yes to it all the same. A letter without a verdict never goes; the owner sees that the assistant hasn't said, and a yes asks it again. The notice says which letters should wait and what for, and the owner answers with `say`.
+- **When it reads.** When the program looks for mail, when the owner opens the letters, and when they say yes. At the opening it weighs every letter again against all that came since the last time, also what a routine look had read already. That is at least one job a day if letters wait. A yes to a letter that nobody opened does the same first. The other two cost nothing without news.
+
+### Four holes closed (26 December 2026, scripted only)
+
+The research of 25 December tried these on the mailbox. Each has a test, and none adds a rule to the check.
+
+| Before | Now |
+| --- | --- |
+| A letter to a false colleague (dana@examp1e.org) went out on a plain yes | It stays until the owner confirms the address, `yes(..., new=[...])`. `new(text)` gives the addresses that the owner has never written to, for a screen to show |
+| One mail that the model refuses held back every letter for good | `aside(name)`: the owner read that mail themselves. The assistant gets a line that says so in its place, which is news like any other, so the letters are weighed once more. Once the model has refused three times, the notice names the mails it can be, and asks the owner to say what was in it |
+| Nothing said that days had passed if other mail came too | Every job says "dana.txt 2 days ago", counted from when the letter last got new words, and asks to check every day and time in it |
+| Mail from before the first day couldn't be found | It is in `files/old/` with its date in the name, where search finds it. It is no news, and the assistant is told that it hasn't read it and that what it finds may have changed since |
+
+The assistant's instructions got two more sentences: facts come from what the owner said, their files and the mails and not from its notes, and a new dated line replaces the old one.
+
+**A second thread checked the first version (7f53bd2)** and found three ways in which a wrong letter could still go out, all mended since:
+
+- The search showed the 20 oldest of equal lines and didn't say that there were more, so an outdated price could look like the last one (21 of 95 prices with 1,000 old mails, now 0). It now shows 40, the owner's own words before any mail, always the newest first, and the assistant's own pages last, and counts the rest.
+- A small change in a routine look on the next day started the count of days again, and routine looks weren't told (146 of 1,200 letters with "tomorrow" went out with the wrong day; now 0 of 300, with fewer days played).
+- The notice told the owner to set good mails aside when the model just couldn't be reached. An owner who did so let 4 to 19 of about 1,000 letters go out wrong. Now it names mails only when the model refused, and not when it couldn't be reached, was cut off or took too many steps.
+
+The second check, of 74e0529, found these three closed, and that one odd letter in the date of an old mail kept the program from starting. That is mended too.
+
+Smaller ones mended with them: `aside` can't write over a file of the owner's own, an address with a foreign letter that looks like a plain one is refused, and mail that comes in after a first start that broke off is news.
+The days of `mailbox_days` have no old mail, new address, refused mail or "tomorrow" in them, so their 0 says nothing about these four changes.
+
+What stays open:
+
+- **Words that don't match.** "The day after would do" is found by no search for the date. On a longer made-up story the search still missed the newest of a few facts in 60 (the reviewer's count, on their trial of the same change).
+- **An old mail that the model refuses and that only a search meets** is never named, so all letters stay held.
+- **An address is known once the owner has written to it**, also by a reply to everybody. So every first letter to somebody costs the owner one more look, also an honest one. Nothing says that a new address looks like a known one.
+- With several unread mails that can be what stops the model, the owner may set aside the wrong one first, and each wrong guess costs up to three more jobs. A mail that was set aside doesn't come back, and only the owner knows what was in it.
+- A file of the owner's own that the model refuses can't be set aside, since it is the only copy. They have to change or move it.
+- Old mail is filed only when the mailbox is first set up. 10,000 old mails took about 20 seconds then, and make each job about 10 seconds longer.
+- No real model has read the new words: whether it corrects "tomorrow", searches old mail or keeps its notes clean isn't known.
+
+### Where a letter should wait (`python -m smallest.mailbox_days`, 400 days, 1,200 letters a row)
+
+The first version put letters straight into the owner's Drafts, from where they send without asking anybody (d6afe02). One mail in twenty makes one of three letters wrong; 20 mails a day; a job takes a minute.
+
+| Where it waits | Looks for mail | Wrong when sent | Right, but not there or stopped | Jobs a day |
+| --- | --- | --- | --- | --- |
+| In Drafts all the time | every 15 minutes | 7 | 0 | 15.2 |
+| In Drafts, put away while something is unread | every 15 minutes | 4 | 98 | 15.2 |
+| In Drafts all the time | every 3 hours | 65 | 0 | 2.9 |
+| In Drafts, put away while something is unread | every 3 hours | 61 | 50 | 2.9 |
+| In our screen, weighed at the first yes only | every 3 hours | 0 | 20 | 3.8 |
+| **In our screen, weighed at opening, and again at the yes if there is news** | **every 3 hours** | **0** | **0** | **3.8** |
+| The same | every 15 minutes | 0 | 3 | 16.0 |
+| The same | only when the owner opens | 0 | 1 | 1.1 |
+
+**A letter that has gone can still turn out wrong, and nothing can stop it then.** For the marked way, of 1,200 letters that were right when they went, later mail made wrong
+
+| within 15 minutes | within 1 hour | within 3 hours |
+| --- | --- | --- |
+| 10 | 38 | 105 |
+
+The assistant is told to say so and to write a second letter, for which the owner has to say yes again. Before the yes sent the letter itself, it went to Drafts, and these were the letters that would have gone out wrong if the owner pressed Send that much later.
+
+- With 5 mails a day the marked way stopped 0 right letters, with 100 a day 37, and with 20 a day and 3 in 10 jobs failing 78. No letter was wrong when it went in any of these.
+- Looking more often makes nothing safer once there is a reread. It only decides how soon a notice comes. The owner waits about a minute at opening.
+- The runs found a real gap: mail that came in during the reread was not fetched before the letter went out (1 letter of 1,200). Fixed; the numbers are from after the fix.
+
+**Not shown**
+
+- The script always sees what a mail means. The real run of the verdicts (326bddf) had the lines of `MAIL` in its instructions, but no real model has played a day with the mailbox.
+- PDFs, pictures and other files in a mail are named, and the assistant is told to say that it hasn't seen them. Nothing makes sure that it does.
+- The notices were not tried on a person, and how many a real model would send is not known.
+- Whether a real model writes that second letter. That run came before the yes sent anything, with an older sentence about it in `MAIL`. The sentence about "Nothing new." is new too, because two of its twelve jobs didn't tell the owner of a call they had to make.
+- `Box` is folders on disk. A real mailbox may give a letter another id when it sends it. The program would then take it for news, which costs a job, and after a break-off it couldn't tell that the letter went, so it would tell the owner to look. Microsoft 365 is said to do this at times (learn.microsoft.com, question 1421147, found by the review).
 
 ## The question it was meant to answer
 

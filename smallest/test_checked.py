@@ -187,7 +187,7 @@ def test_a_search_finds_the_line_and_is_not_a_reading(desk):
         (desk.top / f"files/old-{i}.md").write_text(f"The price of the hall, number {i}.\nNothing else.")
     (desk.top / "files/tents.md").write_text("Heading\nBrightwater:  the price is 1,980 euros.")
     found = desk.call("search", {"words": "price Brightwater?"}, NOW).split("\n")
-    assert found[0] == "files/tents.md: Brightwater: the price is 1,980 euros." and len(found) == 20
+    assert found[0] == "files/tents.md: Brightwater: the price is 1,980 euros." and len(found) == 41 and "261 more lines" in found[-1]
     assert "files/tents.md" in desk.unread()
     assert desk.call("search", {"words": "tents"}, NOW).startswith("files/tents.md: ")         # by its name too
     for nothing in ("zebra", "", "?"):
@@ -203,7 +203,7 @@ def test_a_long_list_names_what_is_new_and_only_counts_the_rest(desk):
     job(desk, [("files", {})], [OPEN, *(("read", {"name": f"files/old-{i}.md"}) for i in range(60))])
     plan(desk, "Set-up from 15:00.")
     listed = desk.call("files", {}, NOW)
-    assert "And 61 files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed
+    assert "And 61 more files" in listed and listed.count("\n") == 2 and "files/plan.md" in listed and "letters/a.txt" in listed
 
 
 def test_what_the_owner_says_is_news_and_kept_for_the_next_job(desk):
