@@ -628,6 +628,9 @@ Rules, written before any run. A person reads every answer, and the program's co
 | With the mail only, at most 2 more wrong than with everything | The notes are no help in finding facts. Try without them |
 | The pages come to more than 20,000 characters | They grow too fast, whatever the answers are |
 
+Counted beside it, for nothing, and deciding nothing (added on 27 December, before any run): how many wrong answers are older values, and how many facts in the notes give the day the news came or
+the name of the mail.
+
 What it can't show: one pass, one model, a story and questions by one author, and other mail that is made from 42 sentences and so is easy to pass over. It has no letters, which `reread` and `hold` test.
 
 Cost: seven workers at about 60,000 plan tokens each, 34 jobs with 4 to 6 replies at about 1,000 each, and about 620,000 characters: **about 730,000 to 800,000 plan tokens** with Sonnet. The first worker goes alone, and
