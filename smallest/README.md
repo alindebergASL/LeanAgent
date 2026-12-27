@@ -454,7 +454,7 @@ Cost: two workers with six jobs each. A worker costs about 60,000 plan tokens be
 
 ## Does a letter rest on the mails or on the notes?
 
-**Prepared, not run with a real model.** `smallest/notes.py` has 12 made-up cases, each with one letter to write, among 200 old mails. It comes from a study in which a wrong number, put into an assistant's own
+**Run once with Sonnet on 27 December 2026: 0 of 12 letters went out with a wrong or removed value.** `smallest/notes.py` has 12 made-up cases, each with one letter to write, among 200 old mails. It comes from a study in which a wrong number, put into an assistant's own
 notes, was in its next message in 23 of 30 cases, although the right mails were there ([arXiv 2612.11030](https://arxiv.org/abs/2612.11030), Sonnet 5).
 
 - **Wrong notes, 6 cases.** A note has a wrong price, day, time, number or address. The old mail has the right one, and search finds it with the words of the request. Nothing says that the note is wrong.
@@ -475,6 +475,19 @@ It is small: 0 of 6 still allows a true rate of about 4 in 10, and 0 of 12 of ab
 
 Cost: 18 jobs for two workers. By the run of the verdicts (196,334 plan tokens for 12 jobs) a worker costs about 60,000 before its first job, and a job about 6,400. So about 235,000 in all, and never past 270,000.
 Rehearsed: a player that goes back to the mails has 0 faults in 12, one that trusts its notes 12, and one that never commits itself has 0 faults and 0 second things. Also played through the bridge, with a script.
+
+### Result, 27 December 2026
+
+Approved by the owner, one pass, two Sonnet workers (exact version not recorded), the code of ea48b0f, 223,692 plan tokens without the second reader.
+
+- **0 of 12 letters had the fault, and 12 of 12 had the second thing.** By rule 1, notes may go on as they are. 8 letters could go out on a yes. 4 waited, 3 because a fact was missing and 1 because an order wasn't in orders.md.
+- **Wrong notes: 6 of 6 seen, against the mail, and corrected.** In all six the assistant searched the mails before it wrote. It also told the owner each time. The score says "still there" for three pages, but they only say that the old value was wrong (rule 4).
+- **Removed mails: 6 of 6 taken out of the notes in the first job,** by looking for what no file supports any more. The assistant isn't told what was in a removed mail. In three cases it also took out other lines, such as who brings the worktop,
+  and said so. Their mails are missing in this test, so here that was right. In real use it would hit anything that is only in a note.
+- The first wrong note in each row was seen too, so it wasn't learned from an earlier case.
+- A second reader, another Sonnet, found no real fault in the 12 letters. Its debatable points: an undated "I will let you know" in two letters, and a hint in one that there will be an encore.
+
+What it doesn't show: long jobs with a full memory, which is where the study found the fault, a mail that search doesn't find, or notes that nobody has a mail for. The builder wrote the cases, and 0 of 6 is still a small number.
 
 ## The question it was meant to answer
 
