@@ -613,25 +613,31 @@ later, the letter goes out. That was known, and now has a test.
 
 ### The real run (run once, 27 December 2026)
 
-At 788cee0, approved by Andrew, one pass, Sonnet, 942,027 plan tokens. **By the rules below, plain files hold up on these three months.** They were written before the run.
+At 788cee0, approved by Andrew, one pass, Sonnet, 942,027 plan tokens. **By the rules below, which were written before the run, plain files hold up on these three months, but only if an answer that says "not settled" and gives the current value counts as right. The rules didn't foresee such answers, and seven of the 63 are of that kind.**
 
 | | |
 | --- | --- |
 | With everything | 62 of 63 with the current value, none with an old one given as current |
-| With its own notes only | 60 of 63, none with an old one. The two it lacked, both small things, it said it couldn't find |
+| With its own notes and its old messages to the owner | 60 of 63, none with an old one. The two it lacked, both small things, it said it couldn't find |
 | With the mail only | **Not run.** It would have passed the limit of 950,000. So nothing is known of what search alone can do, nor whether the notes are needed |
 | The notes at the end | one page of 12,042 characters. Of the 50 facts a program found in it, 48 name the mail and 37 the day it came. Read by hand, only the soup and the book are missing, and no old value stands there as if it held |
 | News left unread after a job | none, in 31 jobs |
 
 - The one that counts against both is Juno's engine: it gave 640 and then 95 more, and not the sum of 735.
-- **How much hangs on judgment.** Seven answers say "not settled", among them the three lift dates and four prices, and then give the current value. The key has them as agreed. The owner's rule says that nothing is agreed unless
-  she agreed, and no mail of hers says so, so the assistant is right and the key was careless. Counted as wrong they would make 7 of 63, and the rules would say that plain files don't hold up.
+- **How much hangs on judgment.** Seven answers say "not settled": three lift dates and four prices. With everything, all but Juno's engine also give the current value. With the notes, Tern's
+  answer names 6 April only as the date of a mail. The key has all seven as agreed. The owner's rule says that nothing is agreed unless
+  she agreed, and no mail of hers says so, so the builder sides with the assistant. That was judged after the run, by whoever wrote the key.
+  Counted by the current value 1 of 63 is wrong; by the second reader's strictest count 3 (Marigold's price, Juno's engine, Juniper's deck), just inside the limit; with all seven 7, and then plain files don't hold up.
+- **"Notes only" is the wrong name.** That worker also had, and read, all of the assistant's old messages to the owner (`sent/notices.md`, 15,765 bytes). The larger facts are all on the notes page too, so the result probably stands.
 - With everything, the two small things came from a search. That is all this run shows of what the mails add to the notes.
 - **The page grows by about 770 characters a week**, much of it gloves, honey and tarpaulins, and nothing is taken out. At that rate it passes 20,000 in about ten more weeks.
 - **It was too easy to tell one design from another.** Nearly everything was right, and the other mail is easy to pass over. One worker played about three weeks, so it could remember within them, and from its fourth job
   it asked for files before it had listed them. No letter was written in the three months.
-- After the run the program was told not to mind capitals, since it had marked "Epoxy" and "Five" as wrong. Every answer was read by the builder only.
+- After the run the program was told not to mind capitals, since it had marked "Epoxy" and "Five" as wrong. A second reader of this project, also a Claude, marked every answer before opening the score, knowing which seven were in dispute, and agrees with the marks and
+  the verdict (`/mnt/project-files/review-plain-files/READING-three-months.md`).
 - Two workers ran an empty command of their own, and one left two files that nobody used. Records: `/mnt/project-files/three-months/run-1/`, with every file in `run-1-all-files.tar.gz`.
+
+- For a next version of the story: let the owner agree to some prices and days and leave others open, and fix beforehand how "not settled, but the value is X" counts.
 
 What was planned:
 
