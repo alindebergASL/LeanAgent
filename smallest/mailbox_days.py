@@ -134,7 +134,7 @@ class Day:
             self.busy, began, right = True, self.minute, self.right(text)
             before, self.room.model = self.count["jobs"], self.model()
             try:
-                self.room.yes(f"{k}.txt", text, word)
+                self.room.yes(f"{k}.txt", text, word, self.room.new(text))
                 self.count["right" if self.right(text) else "wrong"] += 1
                 for later in LATER:
                     self.at(self.minute + later, lambda later=later: self.count.update([later] if not self.right(text) else []))
