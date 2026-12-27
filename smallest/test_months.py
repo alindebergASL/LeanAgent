@@ -47,6 +47,11 @@ def test_the_exam_tells_good_notes_from_bad(tmp_path, how, right):
     assert sum(v == "right" for v in found.values()) in right
 
 
+def test_it_counts_notes_that_say_where_they_come_from():
+    lines = "- Tern: lift 6 April (Nina Pike, 18 March, mail/00123.txt)\n- Juno: lift 9 April\n- Osprey: berth 17, 2027-04-08"
+    assert months.sourced({"notes.md": lines}, "0430") == {"with the day it came": 2, "with the mail's name": 1, "of": 3}
+
+
 def job(desk, *steps):
     return desk.work("Go on.", Scripted(*steps), datetime(2027, 4, 30, 9), "", owner=False)
 

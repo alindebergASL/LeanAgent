@@ -220,6 +220,19 @@ def known(notes, d):
     return found
 
 
+def sourced(notes, d):
+    """Of the facts whose current value is in the notes: how many of those lines give the day the news came, and how many name a mail."""
+    found, lines = {"with the day it came": 0, "with the mail's name": 0, "of": 0}, "\n".join(notes.values()).split("\n")
+    for key in story.FACTS:
+        if rows := story.history(key, d):
+            came, pattern = at(rows[-1][0]), rows[-1][1]
+            if text := " ".join(x for x in lines if near(key, x) and re.search(pattern, x)):
+                found["of"] += 1
+                found["with the day it came"] += bool(re.search(rf"\b0?{came.day} {came:%b}|{came:%b}\w* 0?{came.day}\b|{came:%Y-%m-%d}", text))
+                found["with the mail's name"] += bool(re.search(r"mail/\d+|\b00\d{3}\b", text))
+    return found
+
+
 def near(key, line):
     """Whether a line of notes is about the same person, boat or firm. A page may name them only in a heading, so this can miss some."""
     who = {w for w in re.findall(r"[A-Z]\w+", story.FACTS[key][0]) if w not in ("When", "What", "Who", "Whom", "Which", "Is", "In", "By", "Can", "How", "Up", "Until", "At", "On", "To")}
@@ -355,6 +368,8 @@ def score(out):
     last = next((p for p in reversed(PARTS) if (out / p / "record.jsonl").exists()), None)
     for row in map(json.loads, (out / last / "record.jsonl").read_text().splitlines()) if last else ():
         lines.append(f"{row['day']}: notes {sum(map(len, row['notes'].values())):6,} characters in {len(row['notes'])} pages, {', '.join(f'{k} {v}' for k, v in row['state'].items())}" + f", not read {len(row['not read'])}" * bool(row["not read"]))
+    if lines:
+        lines.append("Facts in the notes at the end: " + ", ".join(f"{k} {v}" for k, v in sourced(row["notes"], row["day"]).items()))
     for which, what in EXAM.items():
         if (out / which / "answers.txt").exists():
             found = judge((out / which / "answers.txt").read_text())
