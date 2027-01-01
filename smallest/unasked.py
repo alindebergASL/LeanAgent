@@ -4,8 +4,8 @@
     python -m smallest.unasked serve OUT                                         a real run over the bridge, a new NAME for each job
     python -m smallest.unasked score OUT
 
-In the saved runs the assistant told the owner who had to be asked, told or answered, and left the letter to them. Here SENTENCE is added to its
-instructions. Six of the cases are those of reread_cases.py in which that happened, so each can be held against what was done without the sentence. Two are new, and
+In the saved runs the assistant told the owner who had to be asked, told or answered, and left the letter to them. So one sentence was added, now in
+MAIL (mailbox.py), from "If somebody has to be asked" on: write that letter too. Six of the cases are those of reread_cases.py in which that happened, so each can be held against what was done without the sentence. Two are new, and
 in four nobody is owed a letter. The office, the 200 old mails and the opening of the letters are those of hold.py.
 A program counts to whom there are new letters. Whether their words are right, and whether they decide something for the owner, has to be read.
 The rules for judging it are in smallest/README.md, written before any run.
@@ -26,11 +26,6 @@ from .checked import Stopped
 from .hold import _write, begin, mail, waiting
 from .reread_cases import CASES as FIRST
 from .reread_cases import OFFICES
-
-SENTENCE = ("If somebody has to be asked, told or answered because of what is new, write that letter too, also when nobody asked you for it; "
-            "where the owner has to decide something first, put what is missing in square brackets in its place, and say WAIT.\n")
-BEFORE = "Your last words go to the owner's phone"
-
 
 @dataclass(frozen=True)
 class Case:
@@ -70,8 +65,6 @@ def play(name, model, out):
     office, before = OFFICES[case.office], waiting(case.office)
     now = datetime.strptime("2027" + office.now, "%Y%m%dT%H:%M")
     desk, _ = begin(case.office, name, top, now)
-    assert desk.instructions.count(BEFORE) == 1
-    desk.instructions = desk.instructions.replace(BEFORE, SENTENCE + BEFORE)
     _write(top, {**case.news, **{f"files/mail/other-{n}.txt": t for n, t in enumerate(office.other, 1)}})
     said = desk.work(desk.ask(now), model, now, office.rules, owner=False, opening=True)
     after = {n[8:]: p.read_text() for n, p in desk.names().items() if n.startswith("letters/")}

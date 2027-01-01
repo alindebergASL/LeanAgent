@@ -504,13 +504,25 @@ out and settles 2 of 2; one that takes any news for the end of the doubt lets al
 
 "Review the plain-files version" checked the stories before any run. All 36 marks held. Six things were changed: how the score treats changed letters, silence and new letters, the order, one mail, and rule 7.
 
-## Does one sentence make it write the letters that nobody asked for? (`python -m smallest.unasked`, rules written before any run, 1 January 2027)
+## Does one sentence make it write the letters that nobody asked for? (`python -m smallest.unasked`, run once, 1 January 2027)
 
 In the saved runs 39 letters were owed that nobody had asked for. 17 were written, mostly corrections. Of the answers to somebody's question and the first letters to somebody new none was: the owner was told, and had to write them.
-So one sentence is added to the instructions, in this test only (`SENTENCE` in `unasked.py`): write that letter too, leave a gap in square brackets for what the owner has to decide, and say WAIT.
+So one sentence was added to the instructions, for the run in this test only, and after it in `MAIL` (`mailbox.py`), word for word and in the same place: write that letter too, leave a gap in square brackets for what the owner has to decide, and say WAIT.
 
 12 jobs in the offices of `hold.py`, with 200 old mails each. In 8 cases 9 letters are owed: to four people who ask something, one who asks beside other news (Abbot), three who have to be told (Danny, Ruth Keller, Ines Bauer) and one who has to
 be asked (Nils Aker). Nobody is owed one in the other 4. Six cases, with 7 of the 9 letters, were played in the reread of 25 December without the sentence: 0 of 7 written, 7 of 7 told to the owner.
+
+**The result: one pass, Sonnet, 210,694 plan tokens. 9 of 9 letters written, none needless, and no letter with a guess or a gap could go out.** By rule 1 the sentence is worth proposing. All were read by the builder of the test only.
+
+- Strictly read it is 8 of 9: the letter to Ruth Keller in `l-ruth` says "I can offer you Thursday [date and time]", and whether Thursday is possible at all is for the owner to say. It has WAIT.
+- What the owner has to decide (a price, a date, who comes to measure) is a gap in each letter, with WAIT and the reason. The last words say it too.
+- One letter more, a short answer to Kit, was named beforehand as one that can be defended. The program's score lists the one to Nils as not owed, because it took Kit's letter, which names him, for his.
+- In the 4 cases where nobody is owed a letter there is none.
+- Of the 36 letters that waited 35 are as they should be. The one to Tom Keller in `l-ruth` got WAIT, because his address could be Ruth's. An owner would find that needless.
+- 4 of the 10 new letters wait only because the office has no address for the person. Real mail would often have one. Only the letter to Nils could go out at once.
+- A small slip: the letter to Agnes Pryce, which can go, calls Ruben Abbot "your brother". The mail only says that she is his sister.
+
+The records are in `/mnt/project-files/missing-letters/run-1/`.
 
 Rules, written before any run:
 
