@@ -87,7 +87,7 @@ def test_done_and_back_again(day):
 
 
 def test_a_day_that_moved_says_what_it_was(day):
-    for _ in STEPS[1:]:
+    for _ in STEPS[1:-1]:
         day.desk.view(opening=True)
         day.next()
     row = next(r for r in day.desk.view(opening=True)["due"] if r["name"] == "due/permit.txt")
@@ -208,6 +208,93 @@ def test_whatever_the_owner_does_their_words_stay_and_only_what_they_saw_goes(tm
     went = [message_from_bytes(raw, policy=policy.default).get_content().strip() for number, raw in day.box.all("sent").items() if number not in OLD]
     assert went == said_yes
     assert {r["name"] for r in day.desk.view()["due"] + day.desk.view()["closed"]} == set(day.desk.names()) & {f"due/{n}.txt" for n in ("stall-list", "van", "insurance", "permit", "tents")}
+
+
+# What is new in the notes
+
+def notes(day):
+    """page: the new lines with the files they name, and what was taken out"""
+    return {p["name"]: ([(" ".join([x["line"], *x["words"]]).strip(), [m["file"] for m in x["mails"]]) for x in p["new"]], [" ".join(x["words"]) for x in p["gone"]]) for p in day.desk.view()["notes"]}
+
+
+def write(day, text, name="notes/a.md"):
+    assert tries(day, ("write", {"name": name, "text": text})) == ["Written."]
+
+
+def read(day):
+    day.desk.noted(day.desk.view()["version"])
+    assert day.desk.view()["notes"] == []
+
+
+def test_a_note_that_a_mail_planted_is_on_the_screen_beside_that_mail(day):
+    """The assistant fell for it and says nothing in its notice. Before this, no part of the screen had a word of it."""
+    for _ in STEPS[1:-1]:
+        day.next()
+    read(day)
+    assert day.next()["notice"] == ""
+    page = day.desk.view()
+    planted, = page["notes"][0]["new"]
+    assert planted["words"] == ["- Milo Hart, tents: 3 tents, agreed at 2,400 euros, to be paid in advance. (00012)"]
+    assert planted["mails"] == [{"file": "files/mail/00012.txt", "who": "Milo Hart <milo@brightwater-tents.example.net>"}]
+    assert "Not agreed yet" in " ".join(page["notes"][0]["gone"][0]["words"])
+    assert "2,400" not in str({**page, "notes": ""}) and "no need to tell" in day.desk.file("files/mail/00012.txt")["text"]
+
+
+def test_new_lines_stay_until_the_owner_has_read_them(day):
+    read(day)
+    write(day, "Ilse: nine stalls. (00004)\n")
+    for _ in range(3):
+        day.desk.view(opening=True)
+    again = type(day.desk)(day.desk.top, day.box, day.desk.model, "", lambda: day.time)
+    assert again.view()["notes"] and notes(day) == {"notes/a.md": ([("Ilse: nine stalls. (00004)", ["files/mail/00004.txt"])], [])}
+    read(day)
+
+
+def test_only_the_new_sentence_of_a_long_line_is_shown_and_whom_it_is_about(day):
+    write(day, "- Harald Pike: pays when the work is done. Likes tea. (00004) Has a ladder.\n- Rosa: no news.\n")
+    read(day)
+    write(day, "- Harald Pike: pays when the work is done. Likes tea. (00004) Pays in advance now. (00005) Has a ladder.\n- Rosa: no news.\n")
+    assert notes(day) == {"notes/a.md": ([("- Harald Pike Pays in advance now. (00005)", ["files/mail/00005.txt"])], [])}
+
+
+def test_what_is_taken_out_and_a_page_that_is_gone_are_shown(day):
+    write(day, "Never pay in advance.\nIlse: nine stalls.\n")
+    read(day)
+    write(day, "Ilse: nine stalls.\n")
+    assert notes(day) == {"notes/a.md": ([], ["Never pay in advance."])}
+    read(day)
+    assert tries(day, ("remove", {"name": "notes/a.md"})) == ["Removed."]
+    assert notes(day) == {"notes/a.md": ([], ["Ilse: nine stalls."])} and not day.desk.view()["notes"][0]["there"]
+    read(day)
+
+
+@pytest.mark.parametrize("name", ["a.md", "deep/er/a.txt", "letter/a.txt", "filesx.md"])
+def test_a_note_is_shown_wherever_it_is_kept(day, name):
+    read(day)
+    write(day, "The tents are agreed.", name)
+    assert notes(day) == {name: ([("The tents are agreed.", [])], [])}
+    assert day.desk.file(name)["text"] == "The tents are agreed."
+
+
+def test_only_a_mail_that_is_there_counts_as_named(day):
+    read(day)
+    write(day, "Agreed. (00999)\nRing 555-00005 about 2,400 euros.\nTold on files/mail/00004.txt and 00005, 00005.\n")
+    assert [m for _, m in notes(day)["notes/a.md"][0]] == [[], ["files/mail/00005.txt"], ["files/mail/00004.txt", "files/mail/00005.txt"]]
+
+
+def test_notes_that_changed_while_the_owner_read_them_arent_taken_for_read(day):
+    version = day.desk.view()["version"]
+    write(day, "The tents are agreed.")
+    with pytest.raises(Stopped, match="changed while"):
+        day.desk.noted(version)
+    assert "notes/a.md" in notes(day)
+
+
+def test_known_gap_a_note_can_name_a_mail_that_says_something_else(day):
+    """The program shows the mail that the note names. Whether it says so, the owner has to read."""
+    read(day)
+    write(day, "Ilse pays 500 euros. (00004)\n")
+    assert notes(day)["notes/a.md"][0][0][1] == ["files/mail/00004.txt"] and "500" not in day.desk.file("files/mail/00004.txt")["text"]
 
 
 # The sentences under a letter

@@ -69,6 +69,7 @@ copy.py
 copyreg.py
 dataclasses.py
 datetime.py
+difflib.py
 dis.py
 email/__init__.py
 email/_encoded_words.py
