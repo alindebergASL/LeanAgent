@@ -2,15 +2,17 @@
 
 The assistant writes one small file in due/ for each promise, while it reads the mail that has it, with the sentence word for word. The program refuses one
 whose sentence isn't there, sorts them and says what is late, so no page can fall behind. Under a letter the program copies the sentences itself
-(grounds.py). What the owner has written in a letter the assistant can't change. Sending and the check stay as they are in mailbox.py and checked.py.
+(grounds.py). What the owner has written in a letter the assistant can't change. Last comes what is new in the assistant's own notes, beside the mail that
+each line names, until the owner says they have read it. Sending and the check stay as they are in mailbox.py and checked.py.
 """
 import json
 import posixpath
 import re
 from datetime import datetime
+from difflib import SequenceMatcher
 
 from .checked import Stopped, mark
-from .grounds import grounds, source
+from .grounds import grounds, sentences, source
 from .mailbox import NONE, Mailroom, wrong
 from .plain import save, show
 
@@ -24,6 +26,7 @@ When a newer mail moves the day, write the file again with the newer sentence. W
 What the owner wrote or changed themselves in letters/ or due/ you can't change. If news makes such a letter wrong, say WAIT and what is wrong in it, and don't write a second letter beside it.
 """
 OWNERS = "Not done. The owner has written in this one, and their words stay. If something in it is wrong now, say so in your verdict and in your last words."
+ELSE = ("files/", "said/", "sent/", "letters/", "due/")       # every other file is a page of the assistant's notes
 KEEP = 7        # days for which the owner still sees what was closed
 
 
@@ -61,9 +64,9 @@ class Desk(Mailroom):
     def __init__(self, *given, **more):
         super().__init__(*given, **more)
         self.notes = self.top / "screen.json"
-        # wrote: file -> how the assistant left it, and the last mail that was there then. shown: what the owner saw last. before: and until the opening before that. ended: when a line of due/ was closed.
+        # wrote: file -> how the assistant left it, and the last mail that was there then. shown: what the owner saw last. before: and until the opening before that. ended: when a line of due/ was closed. noted: the notes as the owner last said they had read them.
         self.my = json.loads(self.notes.read_text()) if self.notes.exists() else {
-            "wrote": {n: [_as(show(p)), ""] for n, p in self.names().items() if n.startswith(("letters/", "due/"))}, "shown": {}, "before": {}, "ended": {}}
+            "wrote": {n: [_as(show(p)), ""] for n, p in self.names().items() if n.startswith(("letters/", "due/"))}, "shown": {}, "before": {}, "ended": {}, "noted": {}}
 
     def _note(self):
         save(self.notes, json.dumps(self.my))
@@ -119,7 +122,8 @@ class Desk(Mailroom):
                 "due": sorted((r for r in rows if not r["closed"]), key=lambda r: (r["sort"], r["name"])),
                 "closed": sorted((r for r in rows if r["closed"] and r["age"] <= KEEP), key=lambda r: r["age"]),
                 "letters": [self._letter(n[8:], x, theirs) for n, x in texts.items() if n.startswith("letters/")],
-                "sent": [self._sent(n, show(p)) for n, p in names.items() if re.match(r"sent/\d", n)][-5:]}
+                "sent": [self._sent(n, show(p)) for n, p in names.items() if re.match(r"sent/\d", n)][-5:],
+                "notes": self._notes(names), "version": self._version()}
         self.my["shown"] = texts
         self._note()
         return page
@@ -172,10 +176,39 @@ class Desk(Mailroom):
     def _sent(self, name, text):
         return {"name": name, "to": self._head(text, "To"), "subject": self._head(text, "Subject")}
 
+    def _pages(self):
+        return {n: show(p) for n, p in self.names().items() if not n.startswith(ELSE)}
+
+    def _version(self):
+        return mark(json.dumps(self._pages()))
+
+    def _notes(self, names):
+        """What is new in the notes and what was taken out, sentence by sentence, since the owner last said they had read them. A mail stands beside
+        a line only if its new sentences give its number. That is what the note says of itself: the mail may say something else, and
+        its sender may only have the name of somebody the owner knows, so the address is shown."""
+        mails, old, now, rows = {n[:-4].split("/")[-1].split(" ")[-1]: n for n in names if re.match(r"files/(old/)?(mail|sent)/", n)}, self.my.get("noted", {}), self._pages(), []
+        for page in sorted(old.keys() | now.keys()):
+            was, has = ([(i, s) for i, line in enumerate(x.split("\n")) for whole in sentences(line) for s in re.split(r"(?<=\)) +(?=[A-Z])", whole)] for x in (old.get(page, ""), now.get(page, "")))
+            new, gone = {}, {}
+            for kind, a, b, c, d in SequenceMatcher(None, [s for _, s in was], [s for _, s in has], autojunk=False).get_opcodes():
+                for some, into in ((was[a:b], gone), (has[c:d], new)) if kind != "equal" else ():
+                    for i, s in some:
+                        into.setdefault(i, []).append(s)
+            if new or gone:
+                rows.append({"name": page, "there": page in now, "gone": [self._part(was, *x) for x in gone.items()], "new": [
+                    {**self._part(has, *x), "mails": [{"file": mails[m], "who": self._head(show(names[mails[m]]), "From")} for m in dict.fromkeys(re.findall(r"\d+", " ".join(x[1]))) if m in mails]} for x in new.items()]})
+        return rows
+
+    @staticmethod
+    def _part(lines, i, some):
+        """The sentences of one line, and how the line begins if that isn't among them: it says who or what they are about."""
+        first = next(s for j, s in lines if j == i)
+        return {"words": some, "line": "" if first == some[0] else first.split(": ")[0][:80]}
+
     def file(self, name):
-        """One mail or file of the owner, whole, to read around a sentence."""
+        """One mail or file of the owner, or a page of the notes, whole, to read around a sentence."""
         path = self.names().get(name)
-        if not path or not name.startswith(("files/", "said/")):
+        if not path or name.startswith(ELSE[2:]):
             raise Stopped("That file is gone.")
         return {"name": name, "text": show(path)}
 
@@ -201,6 +234,14 @@ class Desk(Mailroom):
             if self.letters().get(name) != text:
                 raise Stopped("This letter has changed. Read it again.")
             self.my["wrote"][f"letters/{name}"] = [_as(text), self.my["wrote"].get(f"letters/{name}", ["", ""])[1]]
+            self._note()
+
+    def noted(self, version):
+        """The owner has read what is new in the notes, as `view` gave it with this version."""
+        with self._alone():
+            if self._version() != version:
+                raise Stopped("The notes have changed while you read them. Look at what is new.")
+            self.my["noted"] = self._pages()
             self._note()
 
     def done(self, name):

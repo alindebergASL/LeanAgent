@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What is due</title>
-<meta name="claude:search" content="A working demo of a phone screen for a mail assistant. First comes a list of what is due, then the letters that wait for a yes, each with the sentences from the mails that it rests on. Play the owner through three made-up days: open lines, tick them off, edit a letter, send it, and move time on with a button. White page, large dates at the left, red for what is late.">
+<meta name="claude:search" content="A working demo of a phone screen for a mail assistant. First comes a list of what is due, then the letters that wait for a yes, each with the sentences from the mails that it rests on, and last what is new in the assistant's own notes, beside the mails they name. Play the owner through three made-up days: open lines, tick them off, edit a letter, send it, and move time on with a button. White page, large dates at the left, red for what is late.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#12161c);--ink:light-dark(#141c26,#eef1f5);--dim:light-dark(#566171,#a3aebd);--line:light-dark(#d9dee5,#2d3540);--soft:light-dark(#f1f4f8,#1c232c);
 --late:light-dark(#c02d1b,#ff8d7b);--go:light-dark(#0b5cad,#83bdff);--goink:light-dark(#fff,#0c1622);--wait:light-dark(#fff0c9,#3b3012);--mark:light-dark(#ffe58a,#6a5510)}
@@ -35,6 +35,7 @@ article>*{padding-inline:16px}article header{padding-top:14px}article header b{f
 .body{padding-block:14px 4px;white-space:pre-wrap}.body mark,dialog mark{background:var(--mark);color:inherit}
 .rests{border-top:1px solid var(--line);margin-top:12px;padding-block:12px}.rests h3{font-size:15px;margin:0}
 .ground{margin-top:10px}.ground b{font-weight:700}
+article .ground+.ground{border-top:1px solid var(--line);padding-top:6px}.gone{border:0!important;margin-top:8px}.gone summary{display:flex;justify-content:space-between;color:var(--dim)}
 .foot{border-top:1px solid var(--line);padding-block:14px 16px}.foot .row{margin-top:0}
 label{display:block;font-weight:600;margin-top:12px}input,textarea{font:inherit;font-weight:400;width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}textarea{min-height:230px;resize:vertical}
 dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(640px,calc(100vw - 24px));max-height:82vh;padding:18px}dialog::backdrop{background:#0008}dialog pre{white-space:pre-wrap;font:inherit;margin:0 0 16px}

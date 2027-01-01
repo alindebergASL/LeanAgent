@@ -104,6 +104,17 @@
           button('No', () => { sure = `no ${x.name}`; render(); })])));
   }
 
+  // A line of the assistant's notes: what is new in it, and the mails it names.
+  const line = x => [x.line && h('b', {textContent: `${x.line.replace(/^(- |#+ )/, '')}: `}), x.words.join(' ').replace(/^(- |#+ )/, '')];
+  function notes(p) {
+    return h('article', {}, h('header', {}, h('b', {textContent: p.name}), !p.there && h('p', {className: 'late small', textContent: 'This page is gone.'})),
+      p.new.map(x => h('div', {className: 'ground'}, h('p', {}, line(x)),
+        x.mails.length ? x.mails.map(m => h('button', {type: 'button', className: 'link small', textContent: `Names a mail: ${m.who || m.file}. Read it`, onclick: () => read(m.file, m.file)})) : h('p', {className: 'small dim', textContent: 'Names no mail.'}))),
+      p.gone.length > 0 && h('details', {className: 'gone', open: open.has(p.name), ontoggle: e => e.target.open ? open.add(p.name) : open.delete(p.name)},
+        h('summary', {textContent: `Taken out or replaced: ${p.gone.length === 1 ? '1 line' : `${p.gone.length} lines`}`}), p.gone.map(x => h('p', {className: 'small'}, h('s', {}, line(x))))),
+      p.there && h('div', {className: 'foot'}, h('button', {type: 'button', className: 'link', textContent: 'Read the whole page', onclick: () => read(p.name, p.name)})));
+  }
+
   function render() {
     const late = page.due.filter(r => r.late && !r.answered).length, top = scrollY;
     const told = (steps?.notice ?? '').split('\n').filter(l => !l.startsWith('A letter ')).join('\n');       // the letters themselves are below
@@ -118,6 +129,10 @@
       h('p', {className: 'dim', textContent: page.letters.length ? 'Your yes sends exactly the words you see.' : 'No letter waits.'}),
       news && h('div', {className: 'notice', role: 'status'}, news, page.due.filter(r => r.answered && r.who === 'me').map(r => h('div', {className: 'row'}, h('span', {textContent: `Is this done now? ${r.what}`}), button('Yes, done', async () => { const said = news; await act('done', {name: r.name}, r.name); news = said; render(); })))),
       gone && form(null), page.letters.map(letter),
+      page.notes.length > 0 && [h('h2', {textContent: 'New in the assistant’s notes'}),
+        h('p', {className: 'dim', textContent: 'It relies on these later. Look for anything you didn’t say, or that a mail shouldn’t decide.'}), page.notes.map(notes),
+        trouble.notes && h('p', {className: 'error', textContent: trouble.notes}),
+        h('div', {className: 'row'}, button('I have read these', () => act('noted', {version: page.version}, 'notes')))],
       page.sent.length > 0 && [h('h2', {textContent: 'Sent'}), page.sent.map(s => h('p', {textContent: `${s.subject}, to ${s.to}`}))],
     ].flat(9).filter(Boolean));
     $('days').hidden = false;
