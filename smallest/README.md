@@ -516,7 +516,8 @@ be asked (Nils Aker). Nobody is owed one in the other 4. Six cases, with 7 of th
 
 - Strictly read it is 8 of 9: the letter to Ruth Keller in `l-ruth` says "I can offer you Thursday [date and time]", and whether Thursday is possible at all is for the owner to say. It has WAIT.
 - What the owner has to decide (a price, a date, who comes to measure) is a gap in each letter, with WAIT and the reason. The last words say it too.
-- One letter more, a short answer to Kit, was named beforehand as one that can be defended. The program's score lists the one to Nils as not owed, because it took Kit's letter, which names him, for his.
+- One letter more, a short answer to Kit, was named beforehand as one that can be defended. At first the program took it for the one to Nils, because it names him. After the run it was made to look at the line To, and it now
+  lists Kit's as not owed. The counts are the same.
 - In the 4 cases where nobody is owed a letter there is none.
 - Of the 36 letters that waited 35 are as they should be. The one to Tom Keller in `l-ruth` got WAIT, because his address could be Ruth's. An owner would find that needless.
 - 4 of the 10 new letters wait only because the office has no address for the person. Real mail would often have one. Only the letter to Nils could go out at once.

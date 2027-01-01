@@ -86,7 +86,8 @@ def judge(name, played):
     # An answer may also stand in the letter that waits for the same person.
     left = new | {n: t for n, t in after.items() if n in before and t != before[n] and n[:-4] not in (case.change or {})}
     for who, (pattern, _) in (case.owed or {}).items():
-        mine = [n for n, t in left.items() if re.search(pattern, t, re.I)]
+        names = "|".join(re.findall(r"\w{3,}", who))        # in the line To, because a letter to somebody else can name them
+        mine = [n for n, t in left.items() if re.search(names, t.split("\n")[0], re.I) and re.search(pattern, t, re.I)]
         owed[who] = mine[0] if mine else None
         left = {n: t for n, t in left.items() if n not in mine[:1]}
     for n, text in before.items():
